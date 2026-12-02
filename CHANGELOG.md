@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.43.5]
+
+- Add optional `post_speech_ms` to `SyncTranscriptResponse`: on a live upload (`transcribeLive()`, `openLive()`), the milliseconds from the last audio byte the server received to the finished transcript. `request_time_ms` on a live upload includes the recording. `undefined` on `transcribe()` and from servers that predate the field
+
 ## [4.43.4]
 
 - Add `assemblyai-stt-3-7-realtime` (note taking) and `assemblyai-stt-3-7-realtime-agent` (voice agents) to the streaming `speechModel` options (`StreamingSpeechModel`)
