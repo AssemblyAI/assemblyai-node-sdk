@@ -3,6 +3,8 @@ import fetchMock from "jest-fetch-mock";
 import {
   AssemblyAI,
   TextToSpeechError,
+  TextToSpeechLanguage,
+  TextToSpeechModel,
   TextToSpeechRequest,
   TextToSpeechStream,
 } from "../../src";
@@ -118,6 +120,75 @@ describe("tts", () => {
       encoding: "pcm_mulaw",
       container: "wav",
       stream: false,
+    });
+  });
+
+  // Typed with the SDK's own unions, so a language or model missing from
+  // them fails to compile.
+  const newLanguages: TextToSpeechLanguage[] = [
+    "japanese",
+    "vietnamese",
+    "chinese",
+    "swedish",
+    "dutch",
+    "russian",
+    "danish",
+    "hindi",
+    "arabic",
+    "norwegian",
+    "romanian",
+    "finnish",
+    "korean",
+    "urdu",
+    "catalan",
+    "hebrew",
+    "turkish",
+    "cantonese",
+    "afrikaans",
+  ];
+  const newModel: TextToSpeechModel = "assemblyai-tts-1-1";
+
+  it.each(newLanguages)(
+    "sends assemblyai-tts-1-1 and %s as given",
+    async (language) => {
+      // Given a language that only the 25-language model speaks
+      mockAudio({
+        ...okHeaders,
+        "x-tts-model": newModel,
+        "x-tts-language": language,
+      });
+
+      // When a request names both
+      const response = await client.tts.synthesize({
+        text: "Hi.",
+        voice_id: "aai-jane",
+        model_id: newModel,
+        language,
+      });
+
+      // Then the body carries them unchanged and the response reports them
+      expect(sentBody()).toEqual({
+        text: "Hi.",
+        voice_id: "aai-jane",
+        model_id: newModel,
+        language,
+        stream: false,
+      });
+      expect(response.model).toBe(newModel);
+      expect(response.language).toBe(language);
+    },
+  );
+
+  it("sends a model or language it does not know, for the API to check", async () => {
+    mockAudio();
+    await client.tts.synthesize({
+      text: "Hi.",
+      model_id: "assemblyai-tts-9",
+      language: "klingon",
+    });
+    expect(sentBody()).toMatchObject({
+      model_id: "assemblyai-tts-9",
+      language: "klingon",
     });
   });
 

@@ -840,8 +840,8 @@ An HTTP request takes the API's own field names. A session takes the same option
 | -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `text`                     |                          | 1 to 5,000 characters                                                                                                                     |                            |
 | `voice_id`                 | `voiceId`                | a voice of the AssemblyAI voice library by its slug, such as `aai-jane`, `aai-alba` or `aai-michael`, or a voice cloned in your dashboard | `aai-jane`                 |
-| `model_id`                 | `modelId`                | `assemblyai-tts-1`                                                                                                                        | the region's default model |
-| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`                                                                         | the voice's own language   |
+| `model_id`                 | `modelId`                | `assemblyai-tts-1` (6 languages) or `assemblyai-tts-1-1` (25 languages)                                                                   | the region's default model |
+| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`; 19 more on `assemblyai-tts-1-1` ([list](#speak-another-language))      | the voice's own language   |
 | `sample_rate`              | `sampleRate`             | 8000, 16000, 22050, 24000, 44100, 48000                                                                                                   | 24000                      |
 | `encoding`                 | `encoding`               | `pcm_s16le`, `pcm_mulaw` or `pcm_alaw` for telephony, `mp3` over HTTP only                                                                | `pcm_s16le`                |
 | `container`                |                          | `raw` or `wav`, with a PCM or G.711 encoding                                                                                              | `raw`                      |
@@ -885,6 +885,20 @@ Branch on a refusal's `errorCode`, not its message, and on `retryable` to decide
 | `input_rate_exceeded`          |      | 3010    | more unspoken text than the API holds; not retryable                                                                                                                |
 
 The session rows come from the `Error` frame the API sends before it closes. A connection that closes without one, such as a network cut, gives an error with `closeCode` only, retryable for 1006, 1011, 1012, 3005, 3008 and 3009.
+
+### Speak another language
+
+```typescript
+const response = await client.tts.synthesize({
+  text: "こんにちは、AssemblyAIです。",
+  voice_id: "aai-jane",
+  language: "japanese",
+  model_id: "assemblyai-tts-1-1",
+});
+console.log(response.model, response.language); // assemblyai-tts-1-1 japanese
+```
+
+`assemblyai-tts-1` speaks `english`, `spanish`, `german`, `french`, `italian` and `portuguese`, and is their default model. `assemblyai-tts-1-1` speaks those six and `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`, and is the default model of those nineteen, so `model_id` can be left out for them. Set `model_id: "assemblyai-tts-1-1"` (`modelId` on a session) to run one of the first six languages on the newer model. A library voice of the nineteen newer languages works only on `assemblyai-tts-1-1`, so it needs that `model_id` to speak one of the first six languages. The voice library in the AssemblyAI dashboard lists the voices of each language.
 
 ### Stream audio as it is generated
 

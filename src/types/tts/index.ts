@@ -35,7 +35,11 @@ export type TextToSpeechMp3BitRate = 32000 | 48000 | 64000 | 96000 | 128000;
 
 /**
  * The language, by its English name: `english` (the default), `spanish`,
- * `german`, `french`, `italian` or `portuguese`. Case-insensitive.
+ * `german`, `french`, `italian` or `portuguese`, which both models speak,
+ * and `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`,
+ * `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`,
+ * `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` or `afrikaans`, which
+ * only `assemblyai-tts-1-1` speaks. Case-insensitive.
  */
 export type TextToSpeechLanguage =
   | "english"
@@ -43,7 +47,34 @@ export type TextToSpeechLanguage =
   | "german"
   | "french"
   | "italian"
-  | "portuguese";
+  | "portuguese"
+  | "japanese"
+  | "vietnamese"
+  | "chinese"
+  | "swedish"
+  | "dutch"
+  | "russian"
+  | "danish"
+  | "hindi"
+  | "arabic"
+  | "norwegian"
+  | "romanian"
+  | "finnish"
+  | "korean"
+  | "urdu"
+  | "catalan"
+  | "hebrew"
+  | "turkish"
+  | "cantonese"
+  | "afrikaans";
+
+/**
+ * The models of the Text-to-Speech API. `assemblyai-tts-1` speaks the first
+ * six languages of `TextToSpeechLanguage` and is their default model.
+ * `assemblyai-tts-1-1` speaks all 25 and is the default model of the other
+ * nineteen.
+ */
+export type TextToSpeechModel = "assemblyai-tts-1" | "assemblyai-tts-1-1";
 
 /** Options shared by an HTTP request and a session: the voice and the audio. */
 export type TextToSpeechVoiceOptions = {
@@ -54,9 +85,18 @@ export type TextToSpeechVoiceOptions = {
    * dashboard shows the value that names each voice.
    */
   voice_id?: string;
-  /** The model to run on, such as `assemblyai-tts-1`. Defaults to the region's default model. */
-  model_id?: string;
-  /** Defaults to the voice's own language (English for `aai-jane`). */
+  /**
+   * The model to run on: `assemblyai-tts-1` or `assemblyai-tts-1-1`.
+   * Defaults to the region's default model of the language. A library voice
+   * of a language only `assemblyai-tts-1-1` speaks works only on that model,
+   * so to speak one in one of the first six languages, set `model_id` to
+   * `assemblyai-tts-1-1`.
+   */
+  model_id?: LiteralUnion<TextToSpeechModel, string>;
+  /**
+   * Defaults to the voice's own language (English for `aai-jane`). Each model
+   * speaks a voice in any of its languages, usually best in the voice's own.
+   */
   language?: LiteralUnion<TextToSpeechLanguage, string>;
   /** Output sample rate in Hz. Defaults to 24000. */
   sample_rate?: TextToSpeechSampleRate;
@@ -138,7 +178,7 @@ export type TextToSpeechResponseInfo = {
   requestId?: string;
   /** The region that served the request, such as `us-east-1`. */
   region?: string;
-  /** The model that spoke, such as `assemblyai-tts-1`. */
+  /** The model that spoke, such as `assemblyai-tts-1` or `assemblyai-tts-1-1`. */
   model?: string;
   /** The voice that spoke: the request's `voice_id`, or the default voice's slug. */
   voiceId?: string;
@@ -202,7 +242,8 @@ export type TextToSpeechTokenParams = {
 export type TextToSpeechSessionParams = {
   /** See `TextToSpeechVoiceOptions.voice_id`. */
   voiceId?: string;
-  modelId?: string;
+  /** See `TextToSpeechVoiceOptions.model_id`. */
+  modelId?: LiteralUnion<TextToSpeechModel, string>;
   language?: LiteralUnion<TextToSpeechLanguage, string>;
   /** Defaults to 24000. */
   sampleRate?: TextToSpeechSampleRate;
