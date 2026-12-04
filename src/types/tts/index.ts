@@ -80,9 +80,13 @@ export type TextToSpeechModel = "assemblyai-tts-1" | "assemblyai-tts-1-1";
 export type TextToSpeechVoiceOptions = {
   /**
    * The voice: a voice of the AssemblyAI voice library by its slug, such as
-   * `aai-jane` (the default), `aai-alba` or `aai-michael`; a voice's ID (a
-   * UUID); or the slug of one of the account's own cloned voices. The
-   * dashboard shows the value that names each voice.
+   * `aai-kyla`, `aai-alba` or `aai-michael`; a voice's ID (a UUID); or the
+   * slug of one of the account's own cloned voices. The dashboard shows the
+   * value that names each voice. Defaults to the default voice of the
+   * language: `aai-kyla` in English (also when `language` is left out),
+   * `aai-antonioluis` in Spanish, `aai-magdalena` in German, `aai-giada` in
+   * Italian, `aai-nelson` in Portuguese and `aai-donatien` in French. The
+   * defaults may change: name a voice to keep the same one.
    */
   voice_id?: string;
   /**
