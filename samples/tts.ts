@@ -1,6 +1,7 @@
 /**
- * Text-to-Speech: a WAV file over HTTP, then a voice-agent style session
- * that speaks a reply sentence by sentence and is interrupted once.
+ * Text-to-Speech: a WAV file over HTTP, the same in Japanese on the
+ * 25-language model, then a voice-agent style session that speaks a reply
+ * sentence by sentence and is interrupted once.
  */
 import { writeFileSync } from "fs"
 import { AssemblyAI, TextToSpeechError } from "assemblyai"
@@ -18,6 +19,19 @@ async function main() {
   console.log(
     `hello.wav: ${response.audioDurationMs} ms, ${response.billedCharacters} characters`,
   )
+
+  // Another language: assemblyai-tts-1-1 speaks 25. It is the default model,
+  // so model_id can be left out; here it names the model to make the choice
+  // explicit.
+  const japanese = await client.tts.synthesize({
+    text: "こんにちは、AssemblyAIです。",
+    voice_id: "aai-jane",
+    language: "japanese",
+    model_id: "assemblyai-tts-1-1",
+    container: "wav",
+  })
+  writeFileSync("konnichiwa.wav", japanese.audio)
+  console.log(`konnichiwa.wav: ${japanese.model}, ${japanese.language}`)
 
   // A session: text as it is written, audio as it is generated
   const session = client.tts.session({ voiceId: "aai-alba" })

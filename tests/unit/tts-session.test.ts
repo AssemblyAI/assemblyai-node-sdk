@@ -308,6 +308,26 @@ describe("tts session", () => {
     await server.closed;
   });
 
+  it("sends modelId and language in the query as given", async () => {
+    const session = client.tts.session({
+      websocketBaseUrl,
+      voiceId: "aai-jane",
+      modelId: "assemblyai-tts-1-1",
+      language: "korean",
+    });
+    await connect(session);
+    const url = new URL(
+      (session as unknown as { socket: { url: string } }).socket.url,
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      voice_id: "aai-jane",
+      model_id: "assemblyai-tts-1-1",
+      language: "korean",
+      word_boundaries: "false",
+    });
+    await session.close();
+  });
+
   it("warns once on snake_case parameters, which a session does not send", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {

@@ -839,9 +839,9 @@ An HTTP request takes the API's own field names. A session takes the same option
 | HTTP request (snake_case)  | Session (camelCase)      | Values                                                                                                                                    | Default                    |
 | -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `text`                     |                          | 1 to 5,000 characters                                                                                                                     |                            |
-| `voice_id`                 | `voiceId`                | a voice of the AssemblyAI voice library by its slug, such as `aai-jane`, `aai-alba` or `aai-michael`, or a voice cloned in your dashboard | `aai-jane`                 |
-| `model_id`                 | `modelId`                | `assemblyai-tts-1`                                                                                                                        | the region's default model |
-| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`                                                                         | the voice's own language   |
+| `voice_id`                 | `voiceId`                | a voice of the AssemblyAI voice library by its slug, such as `aai-jane`, `aai-alba` or `aai-michael`, or a voice cloned in your dashboard | `aai-kyla` in English      |
+| `model_id`                 | `modelId`                | `assemblyai-tts-1` (6 languages) or `assemblyai-tts-1-1` (25 languages)                                                                   | the region's default model |
+| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`; 19 more on `assemblyai-tts-1-1` ([list](#speak-another-language))      | the voice's own language   |
 | `sample_rate`              | `sampleRate`             | 8000, 16000, 22050, 24000, 44100, 48000                                                                                                   | 24000                      |
 | `encoding`                 | `encoding`               | `pcm_s16le`, `pcm_mulaw` or `pcm_alaw` for telephony, `mp3` over HTTP only                                                                | `pcm_s16le`                |
 | `container`                |                          | `raw` or `wav`, with a PCM or G.711 encoding                                                                                              | `raw`                      |
@@ -849,6 +849,8 @@ An HTTP request takes the API's own field names. A session takes the same option
 | `extend_biometric_consent` | `extendBiometricConsent` | `true` renews the consent of the cloned voice in `voice_id`                                                                               | `false`                    |
 |                            | `wordBoundaries`         | `true` sends word timings per request                                                                                                     | `false`                    |
 |                            | `inactivityTimeout`      | seconds without a frame before the API closes the session, 5 to 120                                                                       | 120                        |
+
+Without a voice, a request or session speaks with the default voice of its language: `aai-kyla` in English (also when `language` is left out), `aai-antonioluis` in Spanish, `aai-magdalena` in German, `aai-giada` in Italian, `aai-nelson` in Portuguese and `aai-donatien` in French. The defaults may change: name a voice to keep the same one.
 
 Plain JavaScript gets no type check of these names, so an HTTP request also takes the camelCase names `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent`: the SDK sends each as its snake_case field and warns once. The API checks such a value as it checks the snake_case field, so one it refuses, such as a `bitRate` without the `mp3` encoding, fails with a `TextToSpeechError`. When a request gives both names of a field with different values, the SDK sends the snake_case value and warns once. A session ignores the snake_case names (`voice_id`, `model_id`, `sample_rate`, `extend_biometric_consent`, `word_boundaries`, `inactivity_timeout`) and warns once when it gets one.
 
@@ -885,6 +887,19 @@ Branch on a refusal's `errorCode`, not its message, and on `retryable` to decide
 | `input_rate_exceeded`          |      | 3010    | more unspoken text than the API holds; not retryable                                                                                                                |
 
 The session rows come from the `Error` frame the API sends before it closes. A connection that closes without one, such as a network cut, gives an error with `closeCode` only, retryable for 1006, 1011, 1012, 3005, 3008 and 3009.
+
+### Speak another language
+
+```typescript
+const response = await client.tts.synthesize({
+  text: "こんにちは、AssemblyAIです。",
+  voice_id: "aai-jane",
+  language: "japanese",
+});
+console.log(response.model, response.language); // assemblyai-tts-1-1 japanese
+```
+
+`assemblyai-tts-1-1` speaks `english`, `spanish`, `german`, `french`, `italian`, `portuguese`, `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`, and is the default model in every one of them, so leave `model_id` out unless you need a particular model. `assemblyai-tts-1` speaks the first six: set `model_id: "assemblyai-tts-1"` (`modelId` on a session) to keep one of them on that model. A library voice of the nineteen newer languages works only on `assemblyai-tts-1-1`. The voice library in the AssemblyAI dashboard lists the voices of each language.
 
 ### Stream audio as it is generated
 

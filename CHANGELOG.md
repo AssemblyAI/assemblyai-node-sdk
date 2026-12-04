@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.43.7]
+
+- Add the Text-to-Speech model `assemblyai-tts-1-1`, which speaks 25 languages, to the known values of `model_id` and the session's `modelId` (new type `TextToSpeechModel`), and its 19 new languages to `TextToSpeechLanguage`: `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`. `assemblyai-tts-1-1` is the API's default model in every language, so `model_id` can be left out. Both fields still take any string, which the SDK sends as given; no runtime change
+- Fix the documented default voice: a Text-to-Speech request or session without a voice speaks with the default voice of its language (`aai-kyla` in English, also when `language` is left out), not `aai-jane` as the `voice_id` JSDoc and the README said. Docs only; no code change
+
 ## [4.43.6]
 
 - Update the supported languages list for `SyncTranscriptionConfig.language_codes` to match the sync API. Docs only; no code change
