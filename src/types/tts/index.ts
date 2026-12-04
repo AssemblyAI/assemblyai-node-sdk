@@ -69,10 +69,9 @@ export type TextToSpeechLanguage =
   | "afrikaans";
 
 /**
- * The models of the Text-to-Speech API. `assemblyai-tts-1` speaks the first
- * six languages of `TextToSpeechLanguage` and is their default model.
- * `assemblyai-tts-1-1` speaks all 25 and is the default model of the other
- * nineteen.
+ * The models of the Text-to-Speech API. `assemblyai-tts-1-1` speaks all 25
+ * languages of `TextToSpeechLanguage` and is the default model of each.
+ * `assemblyai-tts-1` speaks the first six.
  */
 export type TextToSpeechModel = "assemblyai-tts-1" | "assemblyai-tts-1-1";
 
@@ -90,11 +89,13 @@ export type TextToSpeechVoiceOptions = {
    */
   voice_id?: string;
   /**
-   * The model to run on: `assemblyai-tts-1` or `assemblyai-tts-1-1`.
-   * Defaults to the region's default model of the language. A library voice
-   * of a language only `assemblyai-tts-1-1` speaks works only on that model,
-   * so to speak one in one of the first six languages, set `model_id` to
-   * `assemblyai-tts-1-1`.
+   * The model to run on: `assemblyai-tts-1-1` or `assemblyai-tts-1`.
+   * Defaults to the region's default model of the language,
+   * `assemblyai-tts-1-1` in every language. Leave it out unless you need a
+   * particular model, such as `assemblyai-tts-1` for one of the six
+   * languages it speaks. A library voice of a language only
+   * `assemblyai-tts-1-1` speaks works only on that model: with
+   * `assemblyai-tts-1` it is refused `voice_not_paired`.
    */
   model_id?: LiteralUnion<TextToSpeechModel, string>;
   /**

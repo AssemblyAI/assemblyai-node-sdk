@@ -895,12 +895,11 @@ const response = await client.tts.synthesize({
   text: "こんにちは、AssemblyAIです。",
   voice_id: "aai-jane",
   language: "japanese",
-  model_id: "assemblyai-tts-1-1",
 });
 console.log(response.model, response.language); // assemblyai-tts-1-1 japanese
 ```
 
-`assemblyai-tts-1` speaks `english`, `spanish`, `german`, `french`, `italian` and `portuguese`, and is their default model. `assemblyai-tts-1-1` speaks those six and `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`, and is the default model of those nineteen, so `model_id` can be left out for them. Set `model_id: "assemblyai-tts-1-1"` (`modelId` on a session) to run one of the first six languages on the newer model. A library voice of the nineteen newer languages works only on `assemblyai-tts-1-1`, so it needs that `model_id` to speak one of the first six languages. The voice library in the AssemblyAI dashboard lists the voices of each language.
+`assemblyai-tts-1-1` speaks `english`, `spanish`, `german`, `french`, `italian`, `portuguese`, `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`, and is the default model in every one of them, so leave `model_id` out unless you need a particular model. `assemblyai-tts-1` speaks the first six: set `model_id: "assemblyai-tts-1"` (`modelId` on a session) to keep one of them on that model. A library voice of the nineteen newer languages works only on `assemblyai-tts-1-1`. The voice library in the AssemblyAI dashboard lists the voices of each language.
 
 ### Stream audio as it is generated
 

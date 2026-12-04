@@ -20,8 +20,9 @@ async function main() {
     `hello.wav: ${response.audioDurationMs} ms, ${response.billedCharacters} characters`,
   )
 
-  // Another language: assemblyai-tts-1-1 speaks 25. It is already the default
-  // model of Japanese; model_id names it to make the choice explicit.
+  // Another language: assemblyai-tts-1-1 speaks 25. It is the default model,
+  // so model_id can be left out; here it names the model to make the choice
+  // explicit.
   const japanese = await client.tts.synthesize({
     text: "こんにちは、AssemblyAIです。",
     voice_id: "aai-jane",
