@@ -233,6 +233,9 @@ const result = await client.sync.transcribe("./call.wav", {
 });
 ```
 
+**Supported languages** for `language_codes`: en, en_au, en_uk, es, de, fr, it, pt, tr, nl,
+sv, no, da, fi, hi, vi, ar, he, ja, ur, zh, ko, ca, gl, ru, ro, et, fa, yue, af, mr, zu, xh, nn.
+
 **Word timestamps** are opt-in. By default words carry `text` and `confidence` only —
 `start`/`end` are not calculated. `timestamps: true` computes accurate per-word
 timings at a small latency cost:
