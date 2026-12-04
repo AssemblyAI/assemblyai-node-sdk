@@ -352,8 +352,7 @@ const result = await client.sync.transcribe("./call.wav", {
 ```
 
 `language_codes: ["en_au"]` or `["en_uk"]` returns English with Australian or
-British spelling, such as "colour" and "centre". The spelling also applies when
-you pass a `prompt`.
+British spelling, such as "colour" and "centre".
 
 Raw S16LE PCM audio needs `sample_rate` and `channels`; WAV reads them from its
 header.

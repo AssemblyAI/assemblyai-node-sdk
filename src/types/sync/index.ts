@@ -79,7 +79,7 @@ export type SyncTranscriptionConfig = {
    * Defaults to English.
    *
    * `"en_au"` and `"en_uk"` return English with Australian or British
-   * spelling (e.g. "colour", "centre"), also when `prompt` is set.
+   * spelling (e.g. "colour", "centre").
    */
   language_codes?: string[];
   /**

@@ -2,7 +2,7 @@
 
 ## [4.43.6]
 
-- Document `"en_au"` and `"en_uk"` in `SyncTranscriptionConfig.language_codes`: the sync API returns English with Australian or British spelling for them, also when `prompt` is set. Docs only; no code change
+- Document `"en_au"` and `"en_uk"` in `SyncTranscriptionConfig.language_codes`: the sync API returns English with Australian or British spelling for them. Docs only; no code change
 
 ## [4.43.5]
 

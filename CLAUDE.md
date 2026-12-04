@@ -234,7 +234,7 @@ const result = await client.sync.transcribe("./call.wav", {
 ```
 
 **Regional spelling**: `language_codes: ["en_au"]` or `["en_uk"]` returns English with
-Australian or British spelling ("colour", "centre"), also when `prompt` is set.
+Australian or British spelling ("colour", "centre").
 
 **Word timestamps** are opt-in. By default words carry `text` and `confidence` only —
 `start`/`end` are not calculated. `timestamps: true` computes accurate per-word
