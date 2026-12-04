@@ -76,10 +76,9 @@ export type SyncTranscriptionConfig = {
    * ISO 639-1 codes for the language(s) of the audio — a single-element
    * array (e.g. `["es"]`) for monolingual audio, or several codes (e.g.
    * `["en", "es"]`) for multilingual audio. Ignored when `prompt` is set.
-   * Defaults to English.
-   *
-   * `"en_au"` and `"en_uk"` return English with Australian or British
-   * spelling (e.g. "colour", "centre").
+   * Defaults to English. Supported: en, en_au, en_uk, es, de, fr, it, pt,
+   * tr, nl, sv, no, da, fi, hi, vi, ar, he, ja, ur, zh, ko, ca, gl, ru, ro,
+   * et, fa, yue, af, mr, zu, xh, nn.
    */
   language_codes?: string[];
   /**
