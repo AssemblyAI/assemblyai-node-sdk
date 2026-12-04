@@ -181,4 +181,12 @@ export type SyncTranscriptResponse = {
    * when the server predates the field.
    */
   request_time_ms?: number;
+  /**
+   * Live uploads only (`transcribeLive`, `openLive`): milliseconds from the
+   * last audio byte the server received to the finished transcript.
+   * `request_time_ms` on a live upload includes the recording, so compare
+   * latency with this field. `undefined` on `transcribe` and from servers
+   * that predate the field.
+   */
+  post_speech_ms?: number;
 };
