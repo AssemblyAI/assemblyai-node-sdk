@@ -324,7 +324,14 @@ export type TtsFlushDoneEvent = {
 };
 
 export type TtsWord = {
-  /** One whitespace-delimited token of the request's text, verbatim. */
+  /**
+   * One unit of the request's text, verbatim, punctuation attached: a
+   * whitespace-delimited token, except in `japanese`, `chinese` and
+   * `cantonese`, where each Han, hiragana or katakana character is a unit of
+   * its own and a run of other letters or digits stays whole (`我用iPhone15`
+   * gives `我`, `用`, `iPhone15`). In every language the words joined give
+   * the text without its whitespace.
+   */
   word: string;
   /** Milliseconds on the session's whole audio timeline; subtract `audio_start_ms` for the request's. */
   start: number;
@@ -332,7 +339,11 @@ export type TtsWord = {
   confidence: number;
 };
 
-/** Word timings of a request, best effort, after its `FlushDone`. */
+/**
+ * Word timings of a request, best effort, after its `FlushDone`. In
+ * Japanese, Chinese and Cantonese a long request often gets no timings:
+ * flush every sentence or two to keep them.
+ */
 export type TtsWordBoundariesEvent = {
   type: "WordBoundaries";
   flush_id: number;
