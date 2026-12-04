@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.43.6]
+
+- Document `"en_au"` and `"en_uk"` in `SyncTranscriptionConfig.language_codes`: the sync API returns English with Australian or British spelling for them, also when `prompt` is set. Docs only; no code change
+
 ## [4.43.5]
 
 - Add optional `post_speech_ms` to `SyncTranscriptResponse`: on a live upload (`transcribeLive()`, `openLive()`), the milliseconds from the last audio byte the server received to the finished transcript. `request_time_ms` on a live upload includes the recording. `undefined` on `transcribe()` and from servers that predate the field

@@ -77,6 +77,9 @@ export type SyncTranscriptionConfig = {
    * array (e.g. `["es"]`) for monolingual audio, or several codes (e.g.
    * `["en", "es"]`) for multilingual audio. Ignored when `prompt` is set.
    * Defaults to English.
+   *
+   * `"en_au"` and `"en_uk"` return English with Australian or British
+   * spelling (e.g. "colour", "centre"), also when `prompt` is set.
    */
   language_codes?: string[];
   /**
