@@ -324,6 +324,14 @@ export type StreamingTokenParams = {
   max_session_duration_seconds?: number;
 };
 
+/** Client-side options for creating a streaming temporary token. */
+export type StreamingTokenRequestOptions = {
+  /** Abort the request after this many milliseconds. No timeout is set by default. */
+  timeout?: number;
+  /** Cancel the request from outside. When combined with `timeout`, whichever happens first aborts it. */
+  signal?: AbortSignal;
+};
+
 export type StreamingTemporaryTokenResponse = {
   token: string;
 };
