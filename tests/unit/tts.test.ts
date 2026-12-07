@@ -786,6 +786,122 @@ describe("tts", () => {
     });
   });
 
+  describe.each(["reader", "pipeTo", "bytes", "iterator"] as const)(
+    "stream errors through %s",
+    (mode) => {
+      it.each([
+        "cut",
+        "success",
+        "stall",
+        "abort",
+        "runtimeAbort",
+        "typed",
+      ] as const)(
+        "handles %s without losing metadata or changing cancellation",
+        async (failure) => {
+          const controller = new AbortController();
+          const reason = new Error("caller-stop");
+          const typedError = new TextToSpeechError("original SDK error", {
+            status: 200,
+            requestId: "req-1",
+            retryable: false,
+          });
+          const cancelled = jest.fn();
+          let pulls = 0;
+          const source = new ReadableStream<Uint8Array>(
+            {
+              pull(c) {
+                if (++pulls === 1) {
+                  c.enqueue(new Uint8Array([1, 2, 3]));
+                } else if (failure === "success") {
+                  c.close();
+                } else if (failure === "cut") {
+                  c.error(new TypeError("terminated"));
+                } else if (failure === "typed") {
+                  c.error(typedError);
+                } else if (failure === "abort") {
+                  controller.abort(reason);
+                  c.error(reason);
+                } else if (failure === "runtimeAbort") {
+                  controller.abort(reason);
+                  c.error(
+                    new DOMException(
+                      "The operation was aborted.",
+                      "AbortError",
+                    ),
+                  );
+                } else return new Promise<void>(() => undefined);
+              },
+              cancel: cancelled,
+            },
+            { highWaterMark: 0 },
+          );
+          mockStreamedBody(source);
+          const options = { signal: controller.signal, readTimeout: 20 };
+          const speech = await client.tts.stream({ text: "Hi." }, options);
+          if (failure === "runtimeAbort") {
+            // Reusing options must not change the request already in flight.
+            options.signal = new AbortController().signal;
+          }
+          const chunks: Uint8Array[] = [];
+          const consume = async () => {
+            if (mode === "reader") {
+              const reader = speech.body.getReader();
+              try {
+                for (;;) {
+                  const result = await reader.read();
+                  if (result.done) break;
+                  chunks.push(result.value);
+                }
+              } finally {
+                reader.releaseLock();
+              }
+            } else if (mode === "pipeTo") {
+              await speech.body.pipeTo(
+                new WritableStream<Uint8Array>({
+                  write(chunk) {
+                    chunks.push(chunk);
+                  },
+                }),
+              );
+            } else if (mode === "bytes") {
+              chunks.push(await speech.bytes());
+            } else {
+              for await (const chunk of speech) chunks.push(chunk);
+            }
+          };
+          let error: unknown;
+          await consume().catch((e) => {
+            error = e;
+          });
+          if (failure === "success") {
+            expect(error).toBeUndefined();
+          } else if (failure === "abort" || failure === "runtimeAbort") {
+            expect(error).toBe(reason);
+          } else if (failure === "typed") {
+            expect(error).toBe(typedError);
+          } else {
+            expect(error).toBeInstanceOf(TextToSpeechError);
+            expect(error).toMatchObject({
+              status: 200,
+              requestId: "req-1",
+              retryable: true,
+            });
+            if (failure === "stall") {
+              expect((error as Error).message).toContain("no audio for 20 ms");
+            }
+          }
+          const expected =
+            mode === "bytes" && failure !== "success" ? [] : [1, 2, 3];
+          expect([...Buffer.concat(chunks)]).toEqual(expected);
+          expect(cancelled).toHaveBeenCalledTimes(failure === "stall" ? 1 : 0);
+          expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+        },
+      );
+    },
+  );
+
   it("stream locks the response body as soon as the headers arrive", async () => {
     // Node 20+ fetch cancels the body of a garbage-collected Response only
     // while that body is unlocked, so a locked one keeps its audio.
