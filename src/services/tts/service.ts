@@ -320,18 +320,30 @@ function speechBody(request: TextToSpeechRequest, stream: boolean): string {
   return JSON.stringify({ ...body, stream });
 }
 
+/** A cut audio response, preserving errors that already carry SDK metadata. */
+function speechStreamError(
+  error: unknown,
+  requestId?: string,
+): TextToSpeechError {
+  if (error instanceof TextToSpeechError) return error;
+  return new TextToSpeechError(
+    "The response was cut before the audio was complete. Retry the request.",
+    { status: 200, requestId, retryable: true },
+  );
+}
+
 /**
  * The audio of one streamed request, read as the API generates it.
  *
  * Iterate it (`for await (const chunk of speech)`) or read `body`, a web
- * `ReadableStream`. Chunk sizes vary and are not aligned to samples. A
- * failure after the first audio cuts the body: the iteration then throws a
+ * `ReadableStream`. Chunk sizes vary and are not aligned to samples.
+ * For audio returned by `TextToSpeechService.stream()`, a failure after the
+ * first audio cuts the body: iteration and reads of `body` then throw a
  * `TextToSpeechError` with `retryable: true`. So does a body that sends no
- * audio for the request's `readTimeout` while a read waits for it; a read
- * of `body` with your own reader then rejects with that error too.
- * Aborting the request's `signal` stops the download, and the iteration
- * throws the signal's reason (an `AbortError` unless you gave another)
- * instead.
+ * audio for the request's `readTimeout` while a read waits for it.
+ * Aborting the request's `signal` stops the download; iteration and reads
+ * of `body` throw the signal's reason (an `AbortError` unless you gave
+ * another) instead.
  */
 export class TextToSpeechStream implements AsyncIterable<Uint8Array> {
   /** The reader of the running iteration, which `cancel()` goes through. */
@@ -363,12 +375,7 @@ export class TextToSpeechStream implements AsyncIterable<Uint8Array> {
         } catch (error) {
           if (signal?.aborted) throw signal.reason;
           finished = true;
-          // A stalled read rejects with its own cut error, which names the wait.
-          if (error instanceof TextToSpeechError) throw error;
-          throw new TextToSpeechError(
-            "The response was cut before the audio was complete. Retry the request.",
-            { status: 200, requestId: this.info.requestId, retryable: true },
-          );
+          throw speechStreamError(error, this.info.requestId);
         }
         if (result.done) {
           finished = true;
@@ -479,8 +486,9 @@ export class TextToSpeechService extends BaseService {
    * Speaks `request.text` and returns the audio as it is generated.
    *
    * Resolves once the API has sent the first audio. The API commits to `200`
-   * then, so a later failure cuts the body and the iteration throws. So does
-   * a body that sends nothing for `options.readTimeout` (30 000 ms by
+   * then, so a later failure cuts the body and its readers throw a retryable
+   * `TextToSpeechError`. So does a body that sends nothing for
+   * `options.readTimeout` (30 000 ms by
    * default) while the iteration waits for audio; the connection is then
    * released. `options.signal` keeps covering the body: aborting it stops
    * the download. A stream dropped before its end without `cancel()` keeps
@@ -493,10 +501,12 @@ export class TextToSpeechService extends BaseService {
    * there. A runtime with `ReadableStream` whose `fetch` gives no streamed
    * body gets the whole audio as one chunk once it has all arrived.
    * @throws TextToSpeechError if the API refuses the request before any audio,
+   * or if the streamed body is cut or stalls while waiting for audio,
    * or, with `retryable: false` and before any request, if the runtime has
    * no global `ReadableStream`.
-   * A network failure or a timeout rejects with the runtime's own error
-   * instead: a `TypeError`, a `DOMException` named `TimeoutError` once
+   * A network failure or a timeout before the response headers rejects
+   * with the runtime's own error instead: a `TypeError`, a `DOMException`
+   * named `TimeoutError` once
    * `options.timeout` passes, or the reason of `options.signal`.
    */
   async stream(
@@ -580,7 +590,8 @@ export class TextToSpeechService extends BaseService {
             result = await readWithin(reader, readTimeout, stalled);
           } catch (error) {
             ended();
-            throw error;
+            if (deadline.signal.aborted) throw deadline.signal.reason;
+            throw speechStreamError(error, info.requestId);
           }
           if (result.done) {
             ended();
