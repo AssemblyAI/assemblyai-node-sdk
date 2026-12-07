@@ -776,11 +776,16 @@ const transcriber = client.streaming.transcriber({
 > _Server code_:
 >
 > ```typescript
-> const token = await client.streaming.createTemporaryToken({
->   expires_in_seconds = 60,
-> });
+> const token = await client.streaming.createTemporaryToken(
+>   { expires_in_seconds: 60 },
+>   { timeout: 5_000 },
+> );
 > // TODO: return token to client
 > ```
+>
+> The optional second argument accepts `timeout` (milliseconds, no timeout by
+> default) and `signal` (`AbortSignal`). When both are supplied, whichever
+> aborts first cancels the request. A timeout rejects with a `TimeoutError`.
 >
 > _Client code_:
 >
