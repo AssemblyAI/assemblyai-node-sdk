@@ -14,6 +14,7 @@ import {
   BeginEvent,
   StreamingEventMessage,
   TurnEvent,
+  SpeechStartedEvent,
   LLMGatewayResponseEvent,
   SpeakerRevisionEvent,
   StreamingUpdateConfiguration,
@@ -396,7 +397,7 @@ export class StreamingTranscriber {
       searchParams.set("sample_rate", this.params.sampleRate.toString());
     }
 
-    if (this.params.endOfTurnConfidenceThreshold) {
+    if (this.params.endOfTurnConfidenceThreshold !== undefined) {
       searchParams.set(
         "end_of_turn_confidence_threshold",
         this.params.endOfTurnConfidenceThreshold.toString(),
@@ -421,7 +422,7 @@ export class StreamingTranscriber {
       searchParams.set("min_turn_silence", effectiveMinTurnSilence.toString());
     }
 
-    if (this.params.maxTurnSilence) {
+    if (this.params.maxTurnSilence !== undefined) {
       searchParams.set(
         "max_turn_silence",
         this.params.maxTurnSilence.toString(),
@@ -432,7 +433,14 @@ export class StreamingTranscriber {
       searchParams.set("vad_threshold", this.params.vadThreshold.toString());
     }
 
-    if (this.params.formatTurns) {
+    if (this.params.maxTurnDuration !== undefined) {
+      searchParams.set(
+        "max_turn_duration",
+        this.params.maxTurnDuration.toString(),
+      );
+    }
+
+    if (this.params.formatTurns !== undefined) {
       searchParams.set("format_turns", this.params.formatTurns.toString());
     }
 
@@ -474,7 +482,7 @@ export class StreamingTranscriber {
       searchParams.set("agent_context", this.params.agentContext);
     }
 
-    if (this.params.filterProfanity) {
+    if (this.params.filterProfanity !== undefined) {
       searchParams.set(
         "filter_profanity",
         this.params.filterProfanity.toString(),
@@ -639,6 +647,10 @@ export class StreamingTranscriber {
 
   on(event: "open", listener: (event: BeginEvent) => void): void;
   on(event: "turn", listener: (event: TurnEvent) => void): void;
+  on(
+    event: "speechStarted",
+    listener: (event: SpeechStartedEvent) => void,
+  ): void;
   on(
     event: "llmGatewayResponse",
     listener: (event: LLMGatewayResponseEvent) => void,

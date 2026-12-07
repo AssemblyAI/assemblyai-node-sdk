@@ -107,6 +107,10 @@ export type StreamingTranscriberParams = {
   minTurnSilence?: number;
   maxTurnSilence?: number;
   vadThreshold?: number;
+  /**
+   * Maximum duration of a turn, in milliseconds.
+   */
+  maxTurnDuration?: number;
   formatTurns?: boolean;
   sessionHeartbeat?: boolean;
   /**
