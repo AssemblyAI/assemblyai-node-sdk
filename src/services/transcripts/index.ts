@@ -1,4 +1,4 @@
-import { BaseService } from "../base";
+import { BaseService, HttpResponseError } from "../base";
 import {
   ParagraphsResponse,
   SentencesResponse,
@@ -122,20 +122,52 @@ export class TranscriptService extends BaseService {
   ): Promise<Transcript> {
     const pollingInterval = options?.pollingInterval ?? 3_000;
     const pollingTimeout = options?.pollingTimeout ?? -1;
-    const startTime = Date.now();
+    const deadline =
+      pollingTimeout > 0 ? Date.now() + pollingTimeout : Infinity;
+    let transientFailures = 0;
+    let lastFailure: unknown;
+
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      const transcript = await this.get(transcriptId);
-      if (transcript.status === "completed" || transcript.status === "error") {
-        return transcript;
-      } else if (
-        pollingTimeout > 0 &&
-        Date.now() - startTime > pollingTimeout
-      ) {
-        throw new Error("Polling timeout");
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, pollingInterval));
+      let delay = pollingInterval;
+      try {
+        const transcript = await this.get(transcriptId);
+        if (
+          transcript.status === "completed" ||
+          transcript.status === "error"
+        ) {
+          return transcript;
+        }
+        transientFailures = 0;
+        lastFailure = undefined;
+      } catch (error) {
+        const transient =
+          error instanceof HttpResponseError
+            ? error.status === 429 ||
+              (error.status >= 500 && error.status < 600)
+            : error instanceof TypeError;
+        if (!transient || transientFailures >= 3) {
+          throw Object.assign(
+            new Error(`Polling failed for transcript ${transcriptId}`),
+            { transcriptId, cause: error },
+          );
+        }
+        lastFailure = error;
+        delay = Math.max(1, pollingInterval) * 2 ** transientFailures;
+        transientFailures += 1;
       }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= delay) {
+        if (remaining > 0) {
+          await new Promise((resolve) => setTimeout(resolve, remaining));
+        }
+        throw Object.assign(
+          new Error(`Polling timeout for transcript ${transcriptId}`),
+          { transcriptId, cause: lastFailure },
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 
