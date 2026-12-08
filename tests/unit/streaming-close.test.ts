@@ -91,8 +91,8 @@ describe("streaming close", () => {
     const onTurn = jest.fn();
     rt.on("turn", onTurn);
     let reconnect: Promise<unknown> | undefined;
-    rt.on("close", () => {
-      reconnect = rt.connect();
+    rt.on("close", (code) => {
+      if (code === 1006) reconnect = rt.connect();
     });
 
     const firstSocket = await server.connected;
@@ -110,6 +110,7 @@ describe("streaming close", () => {
     const turn = { type: "Turn", transcript: "after reconnect", words: [] };
     server.send(JSON.stringify(turn));
     expect(onTurn).toHaveBeenCalledWith(turn);
+    await rt.close(false);
   });
 
   describe("termination and close events", () => {
