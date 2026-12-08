@@ -87,6 +87,31 @@ describe("streaming close", () => {
     await expect(rt.close()).resolves.toBeUndefined();
   });
 
+  it("reconnects from the close listener and receives turns on the same listener", async () => {
+    const onTurn = jest.fn();
+    rt.on("turn", onTurn);
+    let reconnect: Promise<unknown> | undefined;
+    rt.on("close", () => {
+      reconnect = rt.connect();
+    });
+
+    const firstSocket = await server.connected;
+    const closing = rt.close();
+    firstSocket.close({ code: 1006, reason: "", wasClean: false });
+    await expect(closing).resolves.toBeUndefined();
+    expect(reconnect).toBeDefined();
+
+    const begin = { ...sessionBeginsMessage, id: "second-session" };
+    server.server.on("connection", (socket) => {
+      socket.send(JSON.stringify(begin));
+    });
+    await expect(reconnect).resolves.toEqual(begin);
+
+    const turn = { type: "Turn", transcript: "after reconnect", words: [] };
+    server.send(JSON.stringify(turn));
+    expect(onTurn).toHaveBeenCalledWith(turn);
+  });
+
   describe("termination and close events", () => {
     const termination = {
       type: "Termination",

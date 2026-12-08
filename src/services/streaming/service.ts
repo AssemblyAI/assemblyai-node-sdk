@@ -257,6 +257,7 @@ export class StreamingTranscriber {
   private sessionTerminatedResolve?: (event?: TerminationEvent) => void;
   /** True from `Begin` until the `close` listener has been called. */
   private closePending = false;
+  private resetAudioOnConnect = false;
 
   // Dual-channel mode state (allocated only when params.channels is set).
   private isDualChannel = false;
@@ -345,17 +346,24 @@ export class StreamingTranscriber {
         this.minChunkSamples,
         Math.round(sampleRate * (MAX_CHUNK_MS / 1000)),
       );
-      this.channelBuffers = new Map(names.map((n) => [n, [] as number[]]));
-      this.channelSamplesReceived = new Map(names.map((n) => [n, 0]));
-      this.channelVadFloatBuffers = new Map(
-        names.map((n) => [n, new Float32Array(this.vadFrameSamples)]),
-      );
-      this.channelVadBufferIdx = new Map(names.map((n) => [n, 0]));
-      this.channelVads = new Map(
-        names.map((n) => [n, this.attributionParams!.createVad(n)]),
-      );
-      this.timeline = new VadTimeline(this.attributionParams.timelineWindowMs);
+      this.resetChannelAudio();
     }
+  }
+
+  private resetChannelAudio(): void {
+    const names = this.channelNames;
+    const attribution = this.attributionParams;
+    if (!names || !attribution) return;
+
+    this.channelBuffers = new Map(names.map((n) => [n, [] as number[]]));
+    this.channelSamplesReceived = new Map(names.map((n) => [n, 0]));
+    this.channelVadFloatBuffers = new Map(
+      names.map((n) => [n, new Float32Array(this.vadFrameSamples)]),
+    );
+    this.channelVadBufferIdx = new Map(names.map((n) => [n, 0]));
+    this.channelVads = new Map(names.map((n) => [n, attribution.createVad(n)]));
+    this.timeline = new VadTimeline(attribution.timelineWindowMs);
+    this.speakerHistory?.clear();
   }
 
   /**
@@ -678,6 +686,11 @@ export class StreamingTranscriber {
       throw new Error("Already connected");
     }
 
+    if (this.resetAudioOnConnect) {
+      this.resetChannelAudio();
+      this.resetAudioOnConnect = false;
+    }
+
     const maxRetries =
       this.params.maxConnectionRetries ?? DEFAULT_MAX_CONNECTION_RETRIES;
     const retryDelay =
@@ -764,7 +777,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
 
       this.socket.onopen = () => {};
 
-      this.socket.onclose = ({ code, reason }: CloseEvent) => {
+      const socket = this.socket;
+      socket.onclose = ({ code, reason }: CloseEvent) => {
+        if (this.socket !== socket) return;
         if (!reason) {
           if (code in StreamingErrorMessages) {
             reason = StreamingErrorMessages[code as StreamingErrorTypeCodes];
@@ -790,6 +805,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         }
         // The socket is gone, so no `Termination` frame is coming. Release a
         // `close()` that is waiting for one.
+        this.socket = undefined;
+        this.resetAudioOnConnect = true;
         this.resolveSessionTermination();
         this.emitClose(code, reason);
       };
@@ -1255,6 +1272,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * for it or it did not arrive before the timeout or the socket closed.
    * The `close` listener is called before this resolves, unless the session
    * never opened or the socket had already closed and reported it.
+   * Explicitly closing clears listeners. Re-register them before reconnecting.
+   * After a server disconnect, you can reconnect directly from the close listener.
    */
   async close(
     waitForSessionTermination = true,
@@ -1270,31 +1289,34 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       // the audio either way.
       this.flushMix(true);
     }
-    if (this.socket) {
-      if (this.socket.readyState === this.socket.OPEN) {
+    const socket = this.socket;
+    if (socket) {
+      if (socket.readyState === socket.OPEN) {
         if (waitForSessionTermination) {
           const sessionTerminatedPromise = new Promise<
             TerminationEvent | undefined
           >((resolve) => {
             this.sessionTerminatedResolve = resolve;
           });
-          this.socket.send(terminateSessionMessage);
+          socket.send(terminateSessionMessage);
           termination = await this.waitForTermination(
             sessionTerminatedPromise,
             terminationTimeout,
           );
         } else {
-          this.socket.send(terminateSessionMessage);
+          socket.send(terminateSessionMessage);
         }
       }
-      if (this.socket?.removeAllListeners) {
-        this.socket.removeAllListeners();
+      if (this.socket && this.socket !== socket) return termination;
+      if (socket.removeAllListeners) {
+        socket.removeAllListeners();
         // Closing a still-CONNECTING socket (close() racing connect()) makes
         // `ws` emit `error` on the next tick; keep a sink attached so that
         // emit cannot become an uncaughtException.
-        this.socket.onerror = () => {};
+        socket.onerror = () => {};
       }
-      this.socket.close();
+      socket.close();
+      this.resetAudioOnConnect = true;
       // The socket's own close event is detached above, so report the
       // client-initiated close here, before the listeners are cleared.
       this.emitClose(
