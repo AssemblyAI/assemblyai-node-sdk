@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.43.8]
+
+- Fix `transcripts.transcribe()`/`submit()` treating a local file path that starts with `http` (e.g. `http_interview.mp3`) as a URL instead of uploading it, and reading an uppercase-scheme URL such as `HTTPS://…` as a local file. Only `http://` and `https://` (any case) count as URLs now, matching `client.sync` and `client.dictation`.
+
 ## [4.43.7]
 
 - Add the Text-to-Speech model `assemblyai-tts-1-1`, which speaks 25 languages, to the known values of `model_id` and the session's `modelId` (new type `TextToSpeechModel`), and its 19 new languages to `TextToSpeechLanguage`: `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`. `assemblyai-tts-1-1` is the API's default model in every language, so `model_id` can be left out. Both fields still take any string, which the SDK sends as given; no runtime change
