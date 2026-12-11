@@ -123,6 +123,12 @@ transcriber.on("speakerRevision", (event) => {
 });
 ```
 
+**Resumable speaker labels** (connection-time only, requires `speakerLabels`).
+Open with `resumable: true` and keep `Begin.id`; reconnect within 3 minutes
+with `resumeId: <id>` so the same speakers keep the same labels. The new
+session's `Begin.resumed` says whether the state was restored; when `false`, a
+`Warning` with code 4002 says why and labels start fresh.
+
 **Dual-channel streaming (e.g. mic + system audio in a browser):**
 
 Dual-channel mode is configured on `StreamingTranscriber` itself by passing

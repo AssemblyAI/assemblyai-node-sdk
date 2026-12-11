@@ -537,6 +537,14 @@ export class StreamingTranscriber {
       );
     }
 
+    if (this.params.resumable !== undefined) {
+      searchParams.set("resumable", this.params.resumable.toString());
+    }
+
+    if (this.params.resumeId !== undefined) {
+      searchParams.set("resume_id", this.params.resumeId);
+    }
+
     if (this.params.voiceFocus) {
       searchParams.set("voice_focus", this.params.voiceFocus);
     }
