@@ -1062,6 +1062,105 @@ describe("streaming", () => {
     expect(connectUrlParams(rt).has("acknowledge_silence")).toBe(false);
   });
 
+  it("should include resumable and resume_id in connection URL", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+      resumable: true,
+      resumeId: "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    const params = connectUrlParams(rt);
+    expect(params.get("resumable")).toBe("true");
+    expect(params.get("resume_id")).toBe(
+      "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+    );
+  });
+
+  it("should include resumable=false in connection URL when explicitly disabled", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+      resumable: false,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    expect(connectUrlParams(rt).get("resumable")).toBe("false");
+    expect(connectUrlParams(rt).has("resume_id")).toBe(false);
+  });
+
+  it("should omit resumable and resume_id from connection URL when unset", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    const params = connectUrlParams(rt);
+    expect(params.has("resumable")).toBe(false);
+    expect(params.has("resume_id")).toBe(false);
+  });
+
+  it.each([true, false, undefined])(
+    "should surface Begin resumed=%s from connect() and the open event",
+    async (resumed) => {
+      await cleanup();
+      WS.clean();
+
+      server = new WS(websocketBaseUrl);
+      rt = new StreamingTranscriber({
+        websocketBaseUrl,
+        token: "123",
+        sampleRate: 16_000,
+        speakerLabels: true,
+        resumeId: "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+      });
+      onOpen = jest.fn();
+      rt.on("open", onOpen);
+
+      const beginMessage =
+        resumed === undefined
+          ? sessionBeginsMessage
+          : { ...sessionBeginsMessage, resumed };
+      const connectPromise = rt.connect();
+      await server.connected;
+      server.send(JSON.stringify(beginMessage));
+      const begin = await connectPromise;
+
+      expect(begin.resumed).toBe(resumed);
+      expect("resumed" in begin).toBe(resumed !== undefined);
+      expect(onOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "Begin", id: "123" }),
+      );
+      expect(onOpen.mock.calls[0][0].resumed).toBe(resumed);
+    },
+  );
+
   it("should parse and dispatch Silence event", async () => {
     const handler = jest.fn();
     const silencePromise = new Promise<{
