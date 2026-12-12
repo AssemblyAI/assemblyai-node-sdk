@@ -13,6 +13,45 @@ beforeEach(() => {
   fetchMock.doMock();
 });
 
+const buildDenoUserAgent = (navigatorUserAgent: string) => {
+  const denoDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Deno");
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "navigator",
+  );
+
+  try {
+    Object.defineProperty(globalThis, "Deno", {
+      configurable: true,
+      value: { version: { deno: "2.9.9" } },
+    });
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { userAgent: navigatorUserAgent },
+    });
+
+    let userAgent = "";
+    jest.isolateModules(() => {
+      const { buildUserAgent: isolatedBuildUserAgent } = jest.requireActual<
+        typeof import("../../src/utils/userAgent")
+      >("../../src/utils/userAgent");
+      userAgent = isolatedBuildUserAgent({});
+    });
+    return userAgent;
+  } finally {
+    if (denoDescriptor) {
+      Object.defineProperty(globalThis, "Deno", denoDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Deno");
+    }
+    if (navigatorDescriptor) {
+      Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "navigator");
+    }
+  }
+};
+
 describe("utils", () => {
   it("should throw AssemblyAI API error", async () => {
     const error = { error: "error" };
@@ -95,6 +134,18 @@ describe("utils", () => {
     expect(userAgent).toContain("sdk=TS/1.0");
     expect(userAgent).toContain("runtime_env=Node/");
     expect(userAgent).not.toContain("os=");
+  });
+
+  it("should report Deno as the runtime in the user-agent", () => {
+    const userAgent = buildDenoUserAgent("Node.js/22");
+    expect(userAgent).toContain("runtime_env=Deno/2.9.9");
+    expect(userAgent).not.toContain("runtime_env=Node/");
+  });
+
+  it("should not add a runtime environment when navigator identifies Deno", () => {
+    const userAgent = buildDenoUserAgent("Deno/2.9.9");
+    expect(userAgent).toContain("Deno/2.9.9");
+    expect(userAgent).not.toContain("runtime_env=");
   });
 
   it("should make request with user agent", async () => {

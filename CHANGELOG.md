@@ -1,8 +1,12 @@
 # Changelog
 
-## [4.43.8]
+## [4.43.9]
 
 - Fix `transcripts.transcribe()`/`submit()` treating a local file path that starts with `http` (e.g. `http_interview.mp3`) as a URL instead of uploading it, and reading an uppercase-scheme URL such as `HTTPS://…` as a local file. Only `http://` and `https://` (any case) count as URLs now, matching `client.sync` and `client.dictation`.
+
+## [4.43.8]
+
+- Fix the User-Agent on Deno: the SDK reported `runtime_env=Node/<version>` (Deno's Node compatibility version) because the Deno check tested `process.versions.bun`. On Deno it now reports `runtime_env=Deno/<version>`, or leaves `runtime_env` out when `navigator.userAgent` already names Deno, as on Node 21+
 
 ## [4.43.7]
 
