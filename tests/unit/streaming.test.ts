@@ -2,7 +2,12 @@ jest.mock("ws", () => require("./mocks/ws"));
 
 import WS from "jest-websocket-mock";
 import fetchMock from "jest-fetch-mock";
-import { AssemblyAI, StreamingTranscriber } from "../../src";
+import {
+  AssemblyAI,
+  StreamingTranscriber,
+  type StreamingSpeechModel,
+  type StreamingTranscriberParams,
+} from "../../src";
 import { createClient } from "./utils";
 
 fetchMock.enableMocks();
@@ -596,23 +601,18 @@ describe("streaming", () => {
     onOpen = jest.fn();
     rt.on("open", onOpen);
     await connect(rt, server);
+    expect(connectUrlParams(rt).get("speech_model")).toBe("universal-3-6-pro");
   });
 
-  it("should include universal-3-6 speech model in connection URL", async () => {
-    await cleanup();
-    WS.clean();
-
-    const wsUrl = `${websocketBaseUrl}?token=123&sample_rate=16000&speech_model=universal-3-6`;
-    server = new WS(wsUrl);
-    rt = new StreamingTranscriber({
-      websocketBaseUrl,
-      token: "123",
-      sampleRate: 16_000,
-      speechModel: "universal-3-6" as const,
-    });
-    onOpen = jest.fn();
-    rt.on("open", onOpen);
-    await connect(rt, server);
+  it("rejects the unsupported universal-3-6 model at compile time", () => {
+    // @ts-expect-error universal-3-6 is not a supported streaming model ID
+    const unsupported: StreamingSpeechModel = "universal-3-6";
+    expect(unsupported).toBe("universal-3-6");
+    const params: StreamingTranscriberParams = {
+      // @ts-expect-error the public speechModel option must reject this ID too
+      speechModel: "universal-3-6",
+    };
+    expect(params.speechModel).toBe("universal-3-6");
   });
 
   it("should include assemblyai-stt-3-7-realtime speech model in connection URL", async () => {

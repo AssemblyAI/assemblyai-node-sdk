@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Remove `universal-3-6` from `StreamingSpeechModel`; use `universal-3-6-pro` instead. TypeScript now rejects the shorter identifier in the public `speechModel` option. No runtime change
+
 ## [4.43.8]
 
 - Fix the User-Agent on Deno: the SDK reported `runtime_env=Node/<version>` (Deno's Node compatibility version) because the Deno check tested `process.versions.bun`. On Deno it now reports `runtime_env=Deno/<version>`, or leaves `runtime_env` out when `navigator.userAgent` already names Deno, as on Node 21+
