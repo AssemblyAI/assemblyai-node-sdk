@@ -232,7 +232,6 @@ export type StreamingSpeechModel =
   | "u3-rt-pro-beta-1"
   | "whisper-rt"
   | "universal-3-5-pro"
-  | "universal-3-6"
   | "universal-3-6-pro"
   | "assemblyai-stt-3-7-realtime"
   | "assemblyai-stt-3-7-realtime-agent"
