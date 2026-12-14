@@ -63,12 +63,6 @@ export type DiarizationConfig = {
    * as raw 16-bit PCM, and both are then required.
    */
   channels?: number;
-  /**
-   * A bare language code such as `"en"` or `"es"` (not `"en-US"`). It
-   * decides whether the words of one sentence are voted onto one speaker.
-   * Defaults to `"en"`; unused without a transcript.
-   */
-  language_code?: string;
 };
 
 /**
@@ -102,7 +96,8 @@ export type DiarizationRequest = {
 export type DiarizationRequestOptions = {
   /**
    * The request deadline in milliseconds, spanning the upload and the
-   * diarization. No deadline when unset.
+   * diarization. Defaults to 330 000 (330 s): the server's 300 s inference
+   * limit, its 10 s queue wait, and a margin.
    */
   timeout?: number;
   /** An `AbortSignal` that drops the request when aborted. */
@@ -147,10 +142,10 @@ export type DiarizationSegment = {
 /**
  * The result of a diarization request.
  *
- * A label means the same speaker in `words` and `segments`. `speakers` lists
- * only the speakers words went to (all speakers, in order of first
- * appearance, without a transcript), so a segment can carry a label that is
- * not in it.
+ * A label means the same speaker in `words` and `segments`. `speakers` is
+ * sorted in both modes. With a transcript, it lists only the speakers words
+ * went to, so a segment can carry a label that is not in it. Without a
+ * transcript, it lists the speakers of `segments`.
  */
 export type DiarizationResponse = {
   /** The transcript's words with speakers; empty without a transcript. */
@@ -163,7 +158,10 @@ export type DiarizationResponse = {
   segments: DiarizationSegment[];
   /** The audio duration in milliseconds. */
   audio_duration_ms: number;
-  /** The server-generated id for this request; record it for support. */
+  /**
+   * The server-generated id for this request, 32 hex characters. Record it
+   * for support.
+   */
   session_id: string;
   /** The server-side request time in milliseconds. */
   request_time_ms: number;

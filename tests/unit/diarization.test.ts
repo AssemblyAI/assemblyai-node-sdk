@@ -30,7 +30,7 @@ const segmentsOnly: DiarizationResponse = {
   ],
   speakers: ["A", "B"],
   audio_duration_ms: 9500,
-  session_id: "eb92c4ff-4bbb-429f-9b99-7279d7fe738f",
+  session_id: "eb92c4ff4bbb429f9b997279d7fe738f",
   request_time_ms: 312.4,
 };
 
@@ -137,7 +137,6 @@ describe("diarization", () => {
     const result = await assembly.diarization.diarize({
       audio: bytes("RIFFfake"),
       transcript,
-      config: { language_code: "es" },
     });
 
     expect(result.utterances[0].speaker).toBe("A");
@@ -148,7 +147,37 @@ describe("diarization", () => {
     ]);
     expect(part("transcript")!.type).toBe("application/json");
     expect(JSON.parse(part("transcript")!.body)).toEqual(transcript);
-    expect(JSON.parse(part("config")!.body)).toEqual({ language_code: "es" });
+  });
+
+  it("should reject a transcript without timings before reading the audio", async () => {
+    await expect(
+      assembly.diarization.diarize({
+        audio: "/no/such/file.wav",
+        transcript: { words: [{ text: "hi" }, { text: "hey", start: 4400 }] },
+      }),
+    ).rejects.toThrow("timestamps: true");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("should send a transcript where only some words have timings", async () => {
+    mockResponse(labelled);
+    const transcript = {
+      words: [{ text: "hi" }, { text: "hey", start: 4400, end: 4700 }],
+    };
+    await assembly.diarization.diarize({ audio: bytes("RIFF"), transcript });
+    expect(JSON.parse(part("transcript")!.body)).toEqual(transcript);
+  });
+
+  it("should set a 330 s deadline by default", async () => {
+    mockResponse(segmentsOnly);
+    const timeout = jest.spyOn(AbortSignal, "timeout");
+    try {
+      await assembly.diarization.diarize({ audio: bytes("RIFF") });
+      expect(timeout).toHaveBeenCalledWith(330_000);
+      expect(requestInit().signal).toBeDefined();
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("should send an explicit empty words list", async () => {

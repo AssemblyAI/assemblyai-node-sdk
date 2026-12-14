@@ -42,6 +42,8 @@ const contentTypes: Record<string, string> = {
   ".webm": "audio/webm",
 };
 const encoder = new TextEncoder();
+// The server's 300 s inference limit, its 10 s queue wait, and a margin.
+const defaultTimeoutMs = 330_000;
 
 /**
  * The Diarization API: audio in, speaker labels out.
@@ -73,8 +75,9 @@ export class DiarizationService extends BaseService {
    * audio content type.
    * @param options - Client-side options: a deadline and an abort signal.
    * @returns A promise that resolves to the speaker labels.
-   * @throws Error when `audio` is a URL, or when raw PCM is missing
-   * `sample_rate` or `channels`.
+   * @throws Error when `audio` is a URL, when raw PCM is missing
+   * `sample_rate` or `channels`, or when no transcript word has `start` and
+   * `end`.
    * @throws DiarizationError when the API refuses the request.
    */
   async diarize(
@@ -82,6 +85,8 @@ export class DiarizationService extends BaseService {
     options: DiarizationRequestOptions = {},
   ): Promise<DiarizationResponse> {
     const config = request.config ?? {};
+    // Check before the read and the upload: the API rejects this with a 400.
+    checkTimings(request.transcript);
     const { bytes, filename, suffix } = await readAudio(request.audio);
     const format = request.contentType
       ? { filename: filename ?? "audio", contentType: request.contentType }
@@ -117,16 +122,30 @@ export class DiarizationService extends BaseService {
       method: "POST",
       body,
       headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
-      signal:
-        options.timeout !== undefined
-          ? deadlineSignal(options.timeout, options.signal)
-          : options.signal,
+      signal: deadlineSignal(
+        options.timeout ?? defaultTimeoutMs,
+        options.signal,
+      ),
     });
     if (response.status !== 200) {
       throw await errorFromResponse(response, DiarizationError, "diarization");
     }
     return (await response.json()) as DiarizationResponse;
   }
+}
+
+/**
+ * Throw when the transcript has words but none of them has both `start` and
+ * `end`. The API fills a word without timings from the words next to it.
+ */
+function checkTimings(transcript: DiarizationRequest["transcript"]): void {
+  const words = transcript?.words;
+  if (!words?.length) return;
+  if (words.some((w) => w.start != null && w.end != null)) return;
+  throw new Error(
+    "no transcript word has start and end: request the sync transcript " +
+      "with `timestamps: true`",
+  );
 }
 
 /**

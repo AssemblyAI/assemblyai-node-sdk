@@ -8,8 +8,10 @@ export class DiarizationError extends Error {
    * Create a new DiarizationError.
    * @param message - The human-readable error message: the problem-details
    * `detail` from the server.
-   * @param status - The HTTP status code of the failed request (401 for a
-   * missing or invalid key, 400 for a validation failure, 413, 415, 5xx).
+   * @param status - The HTTP status code of the failed request: 400 for a
+   * validation failure, 401 for a missing or invalid key, 408 when the upload
+   * took too long, 411 without a Content-Length, 413, 415, 429 when the
+   * account sent too many requests, or 5xx.
    * @param errorCode - Machine-readable code — the snake_cased
    * problem-details `title` from the server (e.g. `unauthorized`,
    * `bad_request`).
