@@ -34,6 +34,7 @@ const diarizeEndpoint = "/v1/diarize";
 const contentTypes: Record<string, string> = {
   ".wav": "audio/wav",
   ".mp3": "audio/mpeg",
+  ".aac": "audio/aac",
   ".flac": "audio/flac",
   ".ogg": "audio/ogg",
   ".opus": "audio/ogg",
@@ -87,9 +88,18 @@ export class DiarizationService extends BaseService {
     const config = request.config ?? {};
     // Check before the read and the upload: the API rejects this with a 400.
     checkTimings(request.transcript);
-    const { bytes, filename, suffix } = await readAudio(request.audio);
-    const format = request.contentType
-      ? { filename: filename ?? "audio", contentType: request.contentType }
+    // The value goes into a multipart header: CR or LF would add headers.
+    if (request.contentType && /[\r\n]/.test(request.contentType)) {
+      throw new Error("contentType must not contain CR or LF");
+    }
+    const { bytes, filename, suffix, mime } = await readAudio(request.audio);
+    const wantsPcm =
+      config.sample_rate !== undefined || config.channels !== undefined;
+    // Without an extension, a Blob's type or a data URL's media type is used.
+    const contentType =
+      request.contentType ?? (!suffix && !wantsPcm ? mime : undefined);
+    const format = contentType
+      ? { filename: filename ?? "audio", contentType }
       : resolveFormat(config, suffix, filename, contentTypes, "config");
     if (
       format.contentType === "audio/pcm" &&
@@ -152,9 +162,12 @@ function checkTimings(transcript: DiarizationRequest["transcript"]): void {
  * Read any accepted audio input into bytes, with the file name and extension
  * it carries, if any. URLs are rejected: the API has no URL ingestion.
  */
-async function readAudio(
-  input: DiarizationAudioInput,
-): Promise<{ bytes: Uint8Array; filename?: string; suffix: string }> {
+async function readAudio(input: DiarizationAudioInput): Promise<{
+  bytes: Uint8Array;
+  filename?: string;
+  suffix: string;
+  mime?: string;
+}> {
   if (typeof input === "string") {
     if (/^https?:\/\//i.test(input)) {
       throw new Error(
@@ -163,7 +176,12 @@ async function readAudio(
       );
     }
     if (input.startsWith("data:")) {
-      return { bytes: dataUrlToBytes(input), suffix: "" };
+      const header = input.slice(5, input.indexOf(","));
+      return {
+        bytes: dataUrlToBytes(input),
+        suffix: "",
+        mime: mediaType(header),
+      };
     }
     const path = getPath(input) ?? input;
     return named(
@@ -177,10 +195,13 @@ async function readAudio(
   }
   if (input instanceof Blob) {
     // File instances carry a name; the File global itself needs Node >= 20.
-    return named(
-      new Uint8Array(await input.arrayBuffer()),
-      (input as { name?: string }).name,
-    );
+    return {
+      ...named(
+        new Uint8Array(await input.arrayBuffer()),
+        (input as { name?: string }).name,
+      ),
+      mime: mediaType(input.type),
+    };
   }
   if (isWebReadableStream(input) || isIterable(input)) {
     // fs.ReadStream carries the path it was opened from.
@@ -191,6 +212,12 @@ async function readAudio(
     );
   }
   throw new TypeError(`unsupported audio input type: ${describe(input)}`);
+}
+
+/** The bare media type of an audio MIME string, without parameters. */
+function mediaType(mime: string): string | undefined {
+  const type = mime.split(";")[0].trim().toLowerCase();
+  return type.startsWith("audio/") ? type : undefined;
 }
 
 function named(bytes: Uint8Array, path: string | undefined) {

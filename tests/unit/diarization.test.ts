@@ -281,6 +281,44 @@ describe("diarization", () => {
     });
   });
 
+  it("should use a Blob's type or a data URL's media type without an extension", async () => {
+    mockResponse(segmentsOnly);
+    await assembly.diarization.diarize({
+      audio: new Blob([bytes("webm")], { type: "audio/webm;codecs=opus" }),
+    });
+    expect(part("audio")!.type).toBe("audio/webm");
+
+    fetchMock.resetMocks();
+    mockResponse(segmentsOnly);
+    await assembly.diarization.diarize({
+      audio: "data:audio/mpeg;base64,SUQz",
+    });
+    expect(part("audio")!.type).toBe("audio/mpeg");
+  });
+
+  it("should send a .aac file as audio/aac", async () => {
+    mockResponse(segmentsOnly);
+    const dir = mkdtempSync(path.join(tmpdir(), "diarize-"));
+    try {
+      const file = path.join(dir, "call.aac");
+      writeFileSync(file, "aac");
+      await assembly.diarization.diarize({ audio: file });
+      expect(part("audio")!.type).toBe("audio/aac");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("should reject a contentType with CR or LF", async () => {
+    await expect(
+      assembly.diarization.diarize({
+        audio: bytes("RIFF"),
+        contentType: "audio/wav\r\nX-Injected: 1",
+      }),
+    ).rejects.toThrow("CR or LF");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("should reject a URL", async () => {
     await expect(
       assembly.diarization.diarize({ audio: "https://example.com/a.wav" }),

@@ -82,9 +82,10 @@ export type DiarizationRequest = {
   /**
    * The audio part's content type, which picks the server's decoder:
    * `audio/wav`, `audio/pcm` (needs `config.sample_rate` and
-   * `config.channels`), `audio/mpeg`, `audio/flac`, `audio/ogg`, `audio/mp4`
-   * or `audio/webm`. Inferred from the file extension when unset, and
-   * `audio/wav` when there is none.
+   * `config.channels`), `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`,
+   * `audio/mp4` or `audio/webm`. When unset, it comes from the file extension. Without an
+   * extension, it comes from a Blob's `type` or a data URL's media type, and
+   * else it is `audio/wav`.
    */
   contentType?: string;
 };
@@ -97,7 +98,7 @@ export type DiarizationRequestOptions = {
   /**
    * The request deadline in milliseconds, spanning the upload and the
    * diarization. Defaults to 330 000 (330 s): the server's 300 s inference
-   * limit, its 10 s queue wait, and a margin.
+   * limit, its 10 s queue wait, and a margin. Use a finite positive number.
    */
   timeout?: number;
   /** An `AbortSignal` that drops the request when aborted. */

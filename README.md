@@ -788,9 +788,10 @@ turns with `start`/`end` in ms) and `speakers` are filled.
 `audio` takes a local file path, a data URL, raw bytes, a Blob/File or a
 readable stream (read whole before sending), but not a URL. Its content type
 picks the decoder and is inferred from the file extension: `audio/wav` (also
-the default), `audio/mpeg`, `audio/flac`, `audio/ogg`, `audio/mp4`,
-`audio/webm`, or raw `audio/pcm`, which needs `sample_rate` and `channels` in
-`config`. Pass `contentType` to override it.
+the default), `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`,
+`audio/mp4`, `audio/webm`, or raw `audio/pcm`, which needs `sample_rate` and
+`channels` in `config`. Without an extension, a Blob's `type` or a data URL's
+media type is used. Pass `contentType` to override it.
 
 ```typescript
 const result = await client.diarization.diarize(
