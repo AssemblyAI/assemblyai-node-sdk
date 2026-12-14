@@ -97,8 +97,9 @@ export type DiarizationRequest = {
 export type DiarizationRequestOptions = {
   /**
    * The request deadline in milliseconds, spanning the upload and the
-   * diarization. Defaults to 330 000 (330 s): the server's 300 s inference
-   * limit, its 10 s queue wait, and a margin. Use a finite positive number.
+   * diarization. Defaults to 630 000 (630 s): the server's 300 s upload
+   * limit, its 10 s queue wait, its 300 s inference limit, and a margin. Use
+   * a finite positive number.
    */
   timeout?: number;
   /** An `AbortSignal` that drops the request when aborted. */

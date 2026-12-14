@@ -803,7 +803,7 @@ const result = await client.diarization.diarize(
 );
 ```
 
-Requests time out after 330 s unless you pass `timeout`. A transcript where no
+Requests time out after 630 s unless you pass `timeout`. A transcript where no
 word has `start` and `end` throws before the upload. Failures throw
 `DiarizationError` with `.status` (401 for a missing or invalid key, 400 for a
 validation failure, 408 for a slow upload, 429 for too many requests),

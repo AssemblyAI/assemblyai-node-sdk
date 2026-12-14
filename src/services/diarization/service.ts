@@ -43,8 +43,9 @@ const contentTypes: Record<string, string> = {
   ".webm": "audio/webm",
 };
 const encoder = new TextEncoder();
-// The server's 300 s inference limit, its 10 s queue wait, and a margin.
-const defaultTimeoutMs = 330_000;
+// One deadline for all phases: the server's 300 s upload limit, its 10 s queue
+// wait, its 300 s inference limit, and a margin.
+const defaultTimeoutMs = 630_000;
 
 /**
  * The Diarization API: audio in, speaker labels out.

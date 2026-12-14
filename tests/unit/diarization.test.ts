@@ -168,13 +168,29 @@ describe("diarization", () => {
     expect(JSON.parse(part("transcript")!.body)).toEqual(transcript);
   });
 
-  it("should set a 330 s deadline by default", async () => {
+  it("should set a 630 s deadline by default", async () => {
+    // 300 s upload + 10 s queue wait + 300 s inference on the server.
     mockResponse(segmentsOnly);
     const timeout = jest.spyOn(AbortSignal, "timeout");
     try {
       await assembly.diarization.diarize({ audio: bytes("RIFF") });
-      expect(timeout).toHaveBeenCalledWith(330_000);
+      expect(timeout).toHaveBeenCalledWith(630_000);
       expect(requestInit().signal).toBeDefined();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("should use the timeout option in place of the default", async () => {
+    mockResponse(segmentsOnly);
+    const timeout = jest.spyOn(AbortSignal, "timeout");
+    try {
+      await assembly.diarization.diarize(
+        { audio: bytes("RIFF") },
+        { timeout: 120_000 },
+      );
+      expect(timeout).toHaveBeenCalledWith(120_000);
+      expect(timeout).not.toHaveBeenCalledWith(630_000);
     } finally {
       timeout.mockRestore();
     }
