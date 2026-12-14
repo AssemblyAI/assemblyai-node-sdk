@@ -98,6 +98,14 @@ export type SyncTranscriptionConfig = {
    * `false`: no timestamps are returned.
    */
   timestamps?: boolean;
+  /**
+   * Whether to label each word with its speaker (`SyncWord.speaker` and
+   * `SyncWord.speaker_confidence`). Turns on `timestamps`, which the labels
+   * need. Diarization runs alongside transcription, so the request takes the
+   * longer of the two. Defaults to `false`. A labelled `transcribe()` sends
+   * the audio in one request to `POST /v1/transcribe`.
+   */
+  speaker_labels?: boolean;
 };
 
 /**
@@ -140,23 +148,38 @@ export type SyncLiveOptions = {
  * A single word in a sync transcript.
  *
  * `start`/`end` are in milliseconds and present only when the request set
- * `timestamps: true`; otherwise they are omitted.
+ * `timestamps: true` or `speaker_labels: true`; otherwise they are omitted.
+ * `speaker` and `speaker_confidence` are present only when the request set
+ * `speaker_labels: true`.
  */
 export type SyncWord = {
   /** The text of the word. */
   text: string;
   /**
    * The start time of the word in milliseconds. Absent unless `timestamps`
-   * was requested.
+   * or `speaker_labels` was requested, and on a word the aligner could not
+   * time.
    */
   start?: number;
   /**
    * The end time of the word in milliseconds. Absent unless `timestamps`
-   * was requested.
+   * or `speaker_labels` was requested, and on a word the aligner could not
+   * time.
    */
   end?: number;
   /** The confidence score of the word, in the range 0-1. */
   confidence: number;
+  /**
+   * The speaker of the word: a letter, `A` for the first speaker heard, then
+   * `B`, and so on. Absent unless `speaker_labels` was requested.
+   */
+  speaker?: string;
+  /**
+   * The confidence of the `speaker` label, in the range 0-1. Absent unless
+   * `speaker_labels` was requested, and on a word diarization has no
+   * confidence for.
+   */
+  speaker_confidence?: number;
 };
 
 /**
@@ -167,7 +190,8 @@ export type SyncTranscriptResponse = {
   text: string;
   /**
    * Per-word confidence, plus `start`/`end` timings when the request set
-   * `timestamps: true`.
+   * `timestamps: true`, and timings and speakers when it set
+   * `speaker_labels: true`.
    */
   words: SyncWord[];
   /** The overall transcript confidence, in the range 0-1. */

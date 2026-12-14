@@ -541,7 +541,7 @@ describe("sync live session", () => {
 });
 
 describe("sync routing", () => {
-  it("should never request the buffered transcription endpoint", async () => {
+  it("should use the live endpoint for every request without speaker labels", async () => {
     mockOk();
     mockOk();
     mockOk();

@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.44.0]
+
+- Add `speaker_labels` to `SyncTranscriptionConfig`: `client.sync.transcribe()` labels each word with its speaker, in the new optional `SyncWord` fields `speaker` (a letter, `A` for the first speaker heard) and `speaker_confidence` (0 to 1, absent when diarization has none for the word). The labels turn on word timestamps. A labelled `transcribe()` sends the audio in one request to `POST /v1/transcribe`; without `speaker_labels`, requests are unchanged. Diarization failures throw `SyncTranscriptError` with `errorCode` `speaker_labels_rate_limited` (429), `speaker_labels_unavailable` (503) or `speaker_labels_failed` (502), and `retryAfter` when the server sets `Retry-After`
+
 ## [4.43.8]
 
 - Fix the User-Agent on Deno: the SDK reported `runtime_env=Node/<version>` (Deno's Node compatibility version) because the Deno check tested `process.versions.bun`. On Deno it now reports `runtime_env=Deno/<version>`, or leaves `runtime_env` out when `navigator.userAgent` already names Deno, as on Node 21+

@@ -26,8 +26,10 @@ const okResponse = {
 };
 
 // `transcribe()` rides the same chunked-multipart live upload as
-// `transcribeLive()` / `openLive()` — the buffered endpoint is never used.
+// `transcribeLive()` / `openLive()`, except with `speaker_labels`, which it
+// sends to the buffered endpoint.
 const liveUrl = "/v1/transcribe/live";
+const bufferedUrl = "/v1/transcribe";
 
 function mockOk() {
   fetchMock.doMockOnceIf(
@@ -37,9 +39,9 @@ function mockOk() {
 }
 
 /** Behaves like a transport: gives up when the request's signal fires. */
-function mockAbortable() {
+function mockAbortable(url = liveUrl) {
   fetchMock.doMockOnceIf(
-    requestMatches({ url: liveUrl, method: "POST" }),
+    requestMatches({ url, method: "POST" }),
     async (request) => {
       await new Promise<void>((resolve) => {
         request.signal.addEventListener("abort", () => resolve(), {
@@ -89,11 +91,18 @@ async function drainStream(
 // cache the drain per request index so any number of calls is safe.
 const bodyBytesCache = new Map<number, Promise<Uint8Array>>();
 
-/** Drains the streamed request body the way a transport would. */
+/**
+ * Reads the request body: a buffered one as sent, a streamed one drained the
+ * way a transport would.
+ */
 function requestBodyBytes(index = 0): Promise<Uint8Array> {
   let cached = bodyBytesCache.get(index);
   if (!cached) {
-    cached = drainStream(requestInit(index).body as ReadableStream<Uint8Array>);
+    const body = requestInit(index).body;
+    cached =
+      body instanceof Uint8Array
+        ? Promise.resolve(body)
+        : drainStream(body as ReadableStream<Uint8Array>);
     bodyBytesCache.set(index, cached);
   }
   return cached;
@@ -619,6 +628,166 @@ describe("sync", () => {
   it("should return false from warm on a transport error", async () => {
     fetchMock.mockRejectOnce(new TypeError("connection refused"));
     expect(await assembly.sync.warm()).toBe(false);
+  });
+});
+
+describe("sync speaker labels", () => {
+  const labelledResponse = {
+    ...okResponse,
+    words: [
+      {
+        text: "hello",
+        start: 0,
+        end: 200,
+        confidence: 0.9,
+        speaker: "A",
+        speaker_confidence: 0.97,
+      },
+      // Diarization had no confidence for this word.
+      { text: "world", start: 220, end: 400, confidence: 0.95, speaker: "B" },
+    ],
+  };
+
+  function mockLabelled(
+    body: object = labelledResponse,
+    init?: { status: number; headers?: Record<string, string> },
+  ) {
+    fetchMock.doMockOnceIf(
+      requestMatches({ url: bufferedUrl, method: "POST" }),
+      JSON.stringify(body),
+      init,
+    );
+  }
+
+  it("should send speaker_labels in one buffered request to /v1/transcribe", async () => {
+    mockLabelled();
+    await assembly.sync.transcribe(fakeWavBytes, {
+      speaker_labels: true,
+      prompt: "Transcribe verbatim.",
+    });
+
+    // A labelled transcribe() sends the whole clip in one Content-Length
+    // body rather than a streamed one.
+    expect(fetchMock.mock.calls[0][0]).toBe(defaultBaseUrl + bufferedUrl);
+    expect(requestInit().duplex).toBeUndefined();
+    expect(requestInit().body).toBeInstanceOf(Uint8Array);
+    expect(requestHeaders()["X-AAI-Model"]).toBe("universal-3-5-pro");
+    expect(requestHeaders()["Content-Type"]).toMatch(/^multipart\/form-data;/);
+
+    const parts = await requestParts();
+    expect(parts.map((p) => p.name)).toEqual(["config", "audio"]);
+    expect(await configPart()).toEqual({
+      prompt: "Transcribe verbatim.",
+      speaker_labels: true,
+    });
+    expect(parts[1].type).toBe("audio/wav");
+    expect(decode(parts[1].body)).toBe(decode(fakeWavBytes));
+
+    const boundary = /boundary=([^;]+)/.exec(
+      requestHeaders()["Content-Type"],
+    )![1];
+    const raw = new TextDecoder("latin1").decode(await requestBodyBytes());
+    expect(raw.trimEnd().endsWith(`--${boundary}--`)).toBe(true);
+  });
+
+  it("should send a PCM part with rate and channels on the buffered route", async () => {
+    mockLabelled();
+    await assembly.sync.transcribe(new Uint8Array(200), {
+      speaker_labels: true,
+      sample_rate: 16000,
+      channels: 1,
+    });
+    const parts = await requestParts();
+    expect(parts[1].type).toBe("audio/pcm");
+    expect(parts[1].body).toHaveLength(200);
+    expect(await configPart()).toEqual({
+      sample_rate: 16000,
+      channels: 1,
+      speaker_labels: true,
+    });
+  });
+
+  it("should stay on the live route and send nothing when speaker_labels is false", async () => {
+    // The field is sent only when true.
+    mockOk();
+    await assembly.sync.transcribe(fakeWavBytes, { speaker_labels: false });
+    expect(fetchMock.mock.calls[0][0]).toBe(defaultBaseUrl + liveUrl);
+    expect(await configPart()).toEqual({});
+  });
+
+  it("should parse speaker and speaker_confidence on words", async () => {
+    mockLabelled();
+    const result = await assembly.sync.transcribe(fakeWavBytes, {
+      speaker_labels: true,
+    });
+    expect(result.words.map((w) => w.speaker)).toEqual(["A", "B"]);
+    expect(result.words[0].speaker_confidence).toBe(0.97);
+    expect(result.words[1].speaker_confidence).toBeUndefined();
+    expect(result.words[1].start).toBe(220);
+    expect(result.text).toBe("hello world");
+  });
+
+  it.each([
+    {
+      status: 429,
+      title: "Speaker Labels Rate Limited",
+      errorCode: "speaker_labels_rate_limited",
+      retryAfterHeader: "3",
+      retryAfter: 3,
+    },
+    {
+      status: 503,
+      title: "Speaker Labels Unavailable",
+      errorCode: "speaker_labels_unavailable",
+      retryAfterHeader: "1",
+      retryAfter: 1,
+    },
+    {
+      status: 503,
+      title: "Speaker Labels Unavailable",
+      errorCode: "speaker_labels_unavailable",
+      retryAfterHeader: undefined,
+      retryAfter: undefined,
+    },
+    {
+      status: 502,
+      title: "Speaker Labels Failed",
+      errorCode: "speaker_labels_failed",
+      retryAfterHeader: undefined,
+      retryAfter: undefined,
+    },
+  ])(
+    "should map $status $title with Retry-After $retryAfterHeader to a SyncTranscriptError",
+    async ({ status, title, errorCode, retryAfterHeader, retryAfter }) => {
+      mockLabelled(
+        { status, title, detail: "diarization detail" },
+        {
+          status,
+          headers: retryAfterHeader ? { "Retry-After": retryAfterHeader } : {},
+        },
+      );
+      const promise = assembly.sync.transcribe(fakeWavBytes, {
+        speaker_labels: true,
+      });
+      await expect(promise).rejects.toThrow(SyncTranscriptError);
+      await expect(promise).rejects.toMatchObject({
+        message: "diarization detail",
+        status,
+        errorCode,
+        retryAfter,
+      });
+    },
+  );
+
+  it("should give up once the timeout elapses on a labelled transcribe()", async () => {
+    mockAbortable(bufferedUrl);
+    await expect(
+      assembly.sync.transcribe(
+        fakeWavBytes,
+        { speaker_labels: true },
+        { timeout: 1 },
+      ),
+    ).rejects.toThrow("aborted");
   });
 });
 

@@ -203,8 +203,7 @@ recorded. It targets the sync API host
 (`sync.assemblyai.com`, override with the `syncBaseUrl` client option), distinct
 from `client.transcripts`' async job API. Use it for short clips where you want the
 answer inline; use `client.transcripts` for long-form audio, URLs, or the rich
-audio-intelligence features (speaker labels, chapters, sentiment, …) the sync API
-doesn't expose. This is the Node counterpart of the Python SDK's `SyncTranscriber`.
+audio-intelligence features (chapters, sentiment, …) the sync API doesn't expose. This is the Node counterpart of the Python SDK's `SyncTranscriber`.
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav");
@@ -247,6 +246,21 @@ for (const w of result.words) {
 }
 ```
 
+**Speaker labels** are opt-in. `speaker_labels: true` labels each
+word with `speaker` (a letter, `A` for the first speaker heard) and `speaker_confidence`
+(0 to 1, absent when diarization has none for the word), and turns on timestamps. A labelled
+`transcribe()` posts the clip in one `Content-Length` request to `POST /v1/transcribe`. The SDK
+sends the field only when it is `true`:
+
+```typescript
+const result = await client.sync.transcribe("./call.wav", {
+  speaker_labels: true,
+});
+for (const w of result.words) {
+  console.log(w.speaker, w.text, w.start, w.end);
+}
+```
+
 **Raw PCM** (S16LE) needs `sample_rate` + `channels`; WAV reads them from its header.
 Setting either field routes the audio as `audio/pcm`, and both must be present:
 
@@ -263,7 +277,9 @@ const result = await client.sync.transcribe(rawPcmBytes, {
 **Errors**: failures throw `SyncTranscriptError` with `.status`, a
 machine-readable `.errorCode` (snake_cased problem-details title: `bad_audio`,
 `audio_too_short`, `audio_too_large`, `capacity_exceeded`, `inference_timeout`, …),
-and `.retryAfter` (seconds) on 429/503. Audio limits: 80 ms–120 s, ≤40 MB, 16-bit,
+and `.retryAfter` (seconds) on 429/503. With `speaker_labels`, diarization failures are
+`speaker_labels_rate_limited` (429), `speaker_labels_unavailable` (503) and
+`speaker_labels_failed` (502); the first two carry `.retryAfter` when the server sets it. Audio limits: 80 ms–120 s, ≤40 MB, 16-bit,
 mono/stereo, sample rate ∈ {8000, 16000, 22050, 24000, 32000, 44100, 48000}.
 
 **Pre-warming**: the sync API is one request/response, so a `transcribe()` that
@@ -273,8 +289,8 @@ it is still being recorded); it returns `true` once the socket is open, `false` 
 a transport failure. Call it shortly before `transcribe()` — the pooled connection
 idles out after a few seconds.
 
-**Live upload**: `transcribe()`, `transcribeLive()` and `openLive()` all send audio over one live
-connection — `POST /v1/transcribe/live` (also served at `/v1/transcribe/stream`) — with a
+**Live upload**: `transcribe()` (without `speaker_labels`), `transcribeLive()` and `openLive()` all
+send audio over one live connection — `POST /v1/transcribe/live` (also served at `/v1/transcribe/stream`) — with a
 chunked multipart body, `config` sent first (always present, `{}` when
 empty) then `audio`. `transcribe()` sends a clip already held whole as a single chunk. For
 `transcribeLive()`/`openLive()` the request starts before the audio exists and chunks upload as

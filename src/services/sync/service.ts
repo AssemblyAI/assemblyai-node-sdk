@@ -14,6 +14,7 @@ import { SyncTranscriptError } from "../../utils/errors/sync";
 import { getPath } from "../../utils/path";
 import {
   basename,
+  concatChunks,
   dataUrlToBytes,
   deadlineSignal,
   errorFromResponse,
@@ -31,9 +32,12 @@ import {
 } from "../../utils/live";
 import { SyncLiveSession, checkLiveInput } from "./live";
 
-// The one endpoint the client posts audio to. The service also serves it at
+// The live upload endpoint. The service also serves it at
 // /v1/transcribe/stream.
 const transcribeLiveEndpoint = "/v1/transcribe/live";
+// The buffered endpoint, which takes the whole clip in one request.
+// `transcribe()` uses it for speaker labels.
+const transcribeEndpoint = "/v1/transcribe";
 const warmEndpoint = "/v1/warm";
 const modelHeader = "X-AAI-Model";
 // A fetch deadline spans the whole request, upload included, so this must
@@ -65,7 +69,9 @@ const configName = "the config";
  * There is no job id or status to poll. `transcribe()` accepts a local file
  * path, raw audio bytes, a Blob, or a readable stream — but not a URL — and
  * sends it as a single chunk over the same connection `transcribeLive()` and
- * `openLive()` use for audio still being produced.
+ * `openLive()` use for audio still being produced. With `speaker_labels`,
+ * `transcribe()` sends the audio in one request to the buffered route
+ * instead.
  */
 export class SyncTranscriber extends BaseService {
   /**
@@ -81,7 +87,9 @@ export class SyncTranscriber extends BaseService {
    *
    * The audio travels as a single chunk over the same live upload
    * `transcribeLive()` uses — this is the ergonomic shape for audio you
-   * already hold whole, rather than audio still being produced.
+   * already hold whole, rather than audio still being produced. With
+   * `speaker_labels`, the audio goes in one request to `POST /v1/transcribe`
+   * instead.
    * @param audio - A local file path, raw audio bytes, a Blob, or a readable
    * stream. Raw PCM also requires `sample_rate` and `channels` on the config.
    * @param config - Options for this transcription request.
@@ -103,10 +111,17 @@ export class SyncTranscriber extends BaseService {
       options.timeout ?? defaultLiveTimeoutMs,
       options.signal,
     );
-    return await this.postLive(singleChunk(bytes), audio, config, signal, {
-      filename,
-      contentType,
-    });
+    const format = { filename, contentType };
+    if (config.speaker_labels) {
+      return await this.postBuffered(bytes, config, signal, format);
+    }
+    return await this.postLive(
+      singleChunk(bytes),
+      audio,
+      config,
+      signal,
+      format,
+    );
   }
 
   /**
@@ -223,10 +238,7 @@ export class SyncTranscriber extends BaseService {
       response = await this.fetchResponse(transcribeLiveEndpoint, {
         method: "POST",
         body: body.stream,
-        headers: {
-          [modelHeader]: config.model ?? defaultSyncSpeechModel,
-          "Content-Type": `multipart/form-data; boundary=${boundary}`,
-        },
+        headers: requestHeaders(config, boundary),
         // Required by fetch for a streaming request body; it is what lets the
         // request start before the audio exists.
         duplex: "half",
@@ -245,6 +257,32 @@ export class SyncTranscriber extends BaseService {
       body.finish();
       throw await syncError(response);
     }
+    return (await response.json()) as SyncTranscriptResponse;
+  }
+
+  /**
+   * Post audio that is already complete in one request to the buffered
+   * route, with a `Content-Length` body.
+   */
+  private async postBuffered(
+    bytes: Uint8Array,
+    config: SyncTranscriptionConfig,
+    signal: AbortSignal,
+    format: { filename: string; contentType: string },
+  ): Promise<SyncTranscriptResponse> {
+    const boundary = multipartBoundary();
+    const body = concatChunks([
+      multipartHead({ boundary, config: buildConfigJson(config), ...format }),
+      bytes,
+      multipartClosing(boundary),
+    ]);
+    const response = await this.fetchResponse(transcribeEndpoint, {
+      method: "POST",
+      body,
+      headers: requestHeaders(config, boundary),
+      signal,
+    });
+    if (response.status !== 200) throw await syncError(response);
     return (await response.json()) as SyncTranscriptResponse;
   }
 
@@ -283,6 +321,17 @@ type ResolvedAudio = {
   filename: string;
   contentType: string;
 };
+
+/** The routing header and the multipart content type of a transcription. */
+function requestHeaders(
+  config: SyncTranscriptionConfig,
+  boundary: string,
+): Record<string, string> {
+  return {
+    [modelHeader]: config.model ?? defaultSyncSpeechModel,
+    "Content-Type": `multipart/form-data; boundary=${boundary}`,
+  };
+}
 
 /** Presents audio that is already complete as the upload's one chunk. */
 async function* singleChunk(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
@@ -400,6 +449,9 @@ function buildConfigJson(
     json["sample_rate"] = config.sample_rate;
   if (config.channels !== undefined) json["channels"] = config.channels;
   if (config.timestamps !== undefined) json["timestamps"] = config.timestamps;
+  // Sent only when true, so `speaker_labels: false` never reaches a route
+  // that does not take the field.
+  if (config.speaker_labels) json["speaker_labels"] = true;
 
   return Object.keys(json).length > 0 ? json : undefined;
 }
