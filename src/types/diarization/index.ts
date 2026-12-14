@@ -100,6 +100,13 @@ export type DiarizationRequestOptions = {
    * diarization. Defaults to 630 000 (630 s): the server's 300 s upload
    * limit, its 10 s queue wait, its 300 s inference limit, and a margin. Use
    * a finite positive number.
+   *
+   * On Node, the built-in `fetch` also gives up after 300 seconds without
+   * response headers (undici's `headersTimeout`). The server can take up to
+   * 310 s after the upload, so a request near that limit fails with a
+   * `TypeError` first. To prevent this, use
+   * `setGlobalDispatcher(new Agent({ headersTimeout: 330_000 }))` from the
+   * `undici` package.
    */
   timeout?: number;
   /** An `AbortSignal` that drops the request when aborted. */
