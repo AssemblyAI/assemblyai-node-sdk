@@ -1,8 +1,16 @@
 # Changelog
 
-## [4.43.9]
+## [4.44.2]
 
 - Fix `transcripts.transcribe()`/`submit()` treating a local file path that starts with `http` (e.g. `http_interview.mp3`) as a URL instead of uploading it, and reading an uppercase-scheme URL such as `HTTPS://…` as a local file. Only `http://` and `https://` (any case) count as URLs now, matching `client.sync` and `client.dictation`.
+
+## [4.44.1]
+
+- Add resumable speaker labels to streaming: `resumable` (sent as `resumable`) keeps a `speakerLabels` session's speaker state for 3 minutes after it ends, and `resumeId` (sent as `resume_id`) resumes it from an earlier session's `Begin.id` so the same speakers keep the same labels. `BeginEvent` gains `resumed`, present only for a session opened with `resumeId`; when `false`, a `Warning` with code 4002 says why
+
+## [4.44.0]
+
+- Add the Diarization API: `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` posts audio, and optionally a transcript with word timings in ms, to `/v1/diarize` and returns `DiarizationResponse` (`words` and `utterances` with speaker labels, `segments`, `speakers`, `audio_duration_ms`, `session_id`, `request_time_ms`). A `SyncTranscriptResponse` can be passed as the transcript; without one only `segments` and `speakers` are filled. The audio content type is inferred from the file extension (`audio/wav`, `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/mp4`, `audio/webm`, raw `audio/pcm` with `config.sample_rate` and `channels`). Failures throw `DiarizationError` (`status`, `errorCode`, `retryAfter`). A request times out after 630 s unless `timeout` is set, and a transcript where no word has `start` and `end` throws before the upload. New client option `diarizationBaseUrl` (default `https://diarization.assemblyai.com`; `https://diarization.us.assemblyai.com` and `https://diarization.eu.assemblyai.com` for the data zones)
 
 ## [4.43.8]
 
