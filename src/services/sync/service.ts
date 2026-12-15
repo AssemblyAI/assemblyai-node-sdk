@@ -36,7 +36,8 @@ import { SyncLiveSession, checkLiveInput } from "./live";
 // /v1/transcribe/stream.
 const transcribeLiveEndpoint = "/v1/transcribe/live";
 // The buffered endpoint, which takes the whole clip in one request.
-// `transcribe()` uses it for speaker labels.
+// `transcribe()` uses it for speaker labels: diarization runs alongside
+// transcription there, and only once the audio ends on the live endpoint.
 const transcribeEndpoint = "/v1/transcribe";
 const warmEndpoint = "/v1/warm";
 const modelHeader = "X-AAI-Model";
@@ -140,6 +141,9 @@ export class SyncTranscriber extends BaseService {
    * also needs enough audio to have segments to release early; below
    * roughly a minute only the elided upload counts. The same 120 s audio
    * cap applies.
+   *
+   * With `speaker_labels`, diarization starts once the audio ends, so the
+   * wait after the last chunk covers it as well as the final segment.
    *
    * The caller must keep producing: an upload that goes silent for long
    * enough is aborted server-side. Stop by ending the stream, not by pausing
@@ -449,8 +453,8 @@ function buildConfigJson(
     json["sample_rate"] = config.sample_rate;
   if (config.channels !== undefined) json["channels"] = config.channels;
   if (config.timestamps !== undefined) json["timestamps"] = config.timestamps;
-  // Sent only when true, so `speaker_labels: false` never reaches a route
-  // that does not take the field.
+  // Sent only when true, so `speaker_labels: false` works on a server that
+  // does not know the field.
   if (config.speaker_labels) json["speaker_labels"] = true;
 
   return Object.keys(json).length > 0 ? json : undefined;

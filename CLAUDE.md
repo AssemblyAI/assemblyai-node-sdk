@@ -210,7 +210,8 @@ recorded. It targets the sync API host
 (`sync.assemblyai.com`, override with the `syncBaseUrl` client option), distinct
 from `client.transcripts`' async job API. Use it for short clips where you want the
 answer inline; use `client.transcripts` for long-form audio, URLs, or the rich
-audio-intelligence features (chapters, sentiment, …) the sync API doesn't expose. This is the Node counterpart of the Python SDK's `SyncTranscriber`.
+audio-intelligence features (chapters, sentiment, …) the sync API doesn't expose.
+This is the Node counterpart of the Python SDK's `SyncTranscriber`.
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav");
@@ -256,8 +257,10 @@ for (const w of result.words) {
 **Speaker labels** are opt-in. `speaker_labels: true` labels each
 word with `speaker` (a letter, `A` for the first speaker heard) and `speaker_confidence`
 (0 to 1, absent when diarization has none for the word), and turns on timestamps. A labelled
-`transcribe()` posts the clip in one `Content-Length` request to `POST /v1/transcribe`. The SDK
-sends the field only when it is `true`:
+`transcribe()` posts the clip in one `Content-Length` request to `POST /v1/transcribe`, where
+diarization runs alongside transcription. `transcribeLive()` and `openLive()` take the option on the
+live route, where diarization starts once the audio ends; `post_speech_ms` includes it. The SDK sends
+the field only when it is `true`:
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav", {
@@ -331,7 +334,8 @@ being produced — streaming a file already on disk is slower than `transcribe()
 a minute only the elided upload counts. Keep sending until done (an upload that goes silent for
 long enough is aborted server-side); auth, rate-limit and capacity failures can surface part-way
 through the upload rather than only at the end (a malformed key at once, a key that fails deeper
-checks a few seconds in), and `warm()` opens the connection but does not validate the key.
+checks a few seconds in; `speaker_labels_unavailable` part-way or once the audio ends), and `warm()`
+opens the connection but does not validate the key.
 
 **Client-side timeout**: third argument, `SyncTranscribeOptions` — `{ timeout, signal }`, e.g.
 `client.sync.transcribe(audio, {}, { timeout: 30_000 })`. `timeout` (default 180 000 ms) is a

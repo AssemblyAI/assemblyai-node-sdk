@@ -398,9 +398,23 @@ for (const word of result.words) {
 }
 ```
 
-Diarization runs alongside transcription, so the request takes the longer of
-the two. A labelled `transcribe()` sends the audio in one request to
-`/v1/transcribe`.
+A labelled `transcribe()` sends the audio in one request to `/v1/transcribe`,
+where diarization runs alongside transcription, so the request takes the longer
+of the two.
+
+`transcribeLive()` and `openLive()` take `speaker_labels` too:
+
+```typescript
+const session = client.sync.openLive({
+  sample_rate: 16_000,
+  channels: 1,
+  speaker_labels: true,
+});
+```
+
+On a live upload diarization starts once the audio ends, so the wait after the
+last chunk covers diarization as well as the final segment. `post_speech_ms` on
+the result measures that wait.
 
 </details>
 
@@ -541,6 +555,8 @@ Caveats, for both live entry points:
   `result()` (or from the awaited `transcribeLive()`). A malformed key is
   rejected at once; a key that fails deeper checks can surface a few seconds
   in, once the server reaches its first segment
+- With `speaker_labels`, `speaker_labels_unavailable` can arrive part-way
+  through the upload or once the audio ends
 - Raw PCM needs `sample_rate` and `channels` in the config; WAV reads them from
   its header
 

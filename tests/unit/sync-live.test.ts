@@ -540,6 +540,124 @@ describe("sync live session", () => {
   });
 });
 
+describe("sync live speaker labels", () => {
+  const labelledResponse = {
+    ...okResponse,
+    words: [
+      {
+        text: "hello",
+        start: 0,
+        end: 200,
+        confidence: 0.9,
+        speaker: "A",
+        speaker_confidence: 0.97,
+      },
+      // Diarization had no confidence for this word.
+      { text: "world", start: 220, end: 400, confidence: 0.95, speaker: "B" },
+    ],
+    post_speech_ms: 412.5,
+  };
+
+  function mockLabelled() {
+    fetchMock.doMockOnceIf(
+      requestMatches({ url: liveUrl, method: "POST" }),
+      JSON.stringify(labelledResponse),
+    );
+  }
+
+  it("should stream a labelled transcribeLive() to the live route", async () => {
+    mockLabelled();
+    const result = await assembly.sync.transcribeLive(
+      chunks(bytes("RIFF"), bytes("fake")),
+      { speaker_labels: true },
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toBe(defaultBaseUrl + liveUrl);
+    expect(requestInit().duplex).toBe("half");
+    const parts = await requestParts();
+    expect(parts.map((p) => p.name)).toEqual(["config", "audio"]);
+    expect(JSON.parse(decode(parts[0].body))).toEqual({ speaker_labels: true });
+    expect(decode(parts[1].body)).toBe("RIFFfake");
+
+    expect(result.words.map((w) => w.speaker)).toEqual(["A", "B"]);
+    expect(result.words[0].speaker_confidence).toBe(0.97);
+    expect(result.words[1].speaker_confidence).toBeUndefined();
+    expect(result.post_speech_ms).toBe(412.5);
+  });
+
+  it("should stream a labelled openLive() session to the live route", async () => {
+    mockLabelled();
+    const session = assembly.sync.openLive({
+      sample_rate: 16000,
+      channels: 1,
+      speaker_labels: true,
+    });
+    session.write(new Uint8Array([0, 1, 2, 3]));
+    const result = await session.result();
+
+    expect(fetchMock.mock.calls[0][0]).toBe(defaultBaseUrl + liveUrl);
+    const parts = await requestParts();
+    expect(JSON.parse(decode(parts[0].body))).toEqual({
+      sample_rate: 16000,
+      channels: 1,
+      speaker_labels: true,
+    });
+    expect(result.words.map((w) => w.speaker)).toEqual(["A", "B"]);
+  });
+
+  it("should leave speaker_labels out of a live upload when it is false", async () => {
+    mockOk();
+    await assembly.sync.transcribeLive(chunks(bytes("RIFF")), {
+      speaker_labels: false,
+    });
+    const parts = await requestParts();
+    expect(JSON.parse(decode(parts[0].body))).toEqual({});
+  });
+
+  it.each([
+    {
+      status: 429,
+      title: "Speaker Labels Rate Limited",
+      errorCode: "speaker_labels_rate_limited",
+      headers: { "Retry-After": "3" },
+      retryAfter: 3,
+    },
+    {
+      status: 503,
+      title: "Speaker Labels Unavailable",
+      errorCode: "speaker_labels_unavailable",
+      headers: { "Retry-After": "1" },
+      retryAfter: 1,
+    },
+    {
+      status: 502,
+      title: "Speaker Labels Failed",
+      errorCode: "speaker_labels_failed",
+      headers: {},
+      retryAfter: undefined,
+    },
+  ])(
+    "should reject result() with $errorCode on $status",
+    async ({ status, title, errorCode, headers, retryAfter }) => {
+      mockError(
+        status,
+        { status, title, detail: "diarization detail" },
+        headers,
+      );
+      const session = assembly.sync.openLive({ speaker_labels: true });
+      session.write(bytes("RIFF"));
+      const error = await session.result().catch((e) => e);
+      expect(error).toBeInstanceOf(SyncTranscriptError);
+      expect(error).toMatchObject({
+        message: "diarization detail",
+        status,
+        errorCode,
+        retryAfter,
+      });
+    },
+  );
+});
+
 describe("sync routing", () => {
   it("should use the live endpoint for every request without speaker labels", async () => {
     mockOk();

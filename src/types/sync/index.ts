@@ -101,9 +101,13 @@ export type SyncTranscriptionConfig = {
   /**
    * Whether to label each word with its speaker (`SyncWord.speaker` and
    * `SyncWord.speaker_confidence`). Turns on `timestamps`, which the labels
-   * need. Diarization runs alongside transcription, so the request takes the
-   * longer of the two. Defaults to `false`. A labelled `transcribe()` sends
-   * the audio in one request to `POST /v1/transcribe`.
+   * need. Defaults to `false`.
+   *
+   * A labelled `transcribe()` sends the audio in one request to
+   * `POST /v1/transcribe`, where diarization runs alongside transcription, so
+   * the request takes the longer of the two. On a live upload
+   * (`transcribeLive()`, `openLive()`) diarization starts once the audio
+   * ends, so the wait after the last chunk includes it.
    */
   speaker_labels?: boolean;
 };
@@ -212,8 +216,8 @@ export type SyncTranscriptResponse = {
    * Live uploads only (`transcribeLive`, `openLive`): milliseconds from the
    * last audio byte the server received to the finished transcript.
    * `request_time_ms` on a live upload includes the recording, so compare
-   * latency with this field. `undefined` on `transcribe` and from servers
-   * that predate the field.
+   * latency with this field. With `speaker_labels` it includes diarization.
+   * `undefined` on `transcribe` and from servers that predate the field.
    */
   post_speech_ms?: number;
 };
