@@ -48,6 +48,7 @@ const client = new AssemblyAI({
 - `client.dictation.transcribeLive(audio, config?, options?)` — Dictation: upload a short spoken note as it is spoken and get one finished transcript back, optionally rewritten by an LLM
 - `client.dictation.openLive(config?, options?)` — Open a dictation upload that audio is pushed into (`write()` / `close()` / `result()`), for callback-driven sources
 - `client.dictation.warm()` — Pre-open the connection to the dictation API so the next request skips the handshake
+- `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` — Speaker labels for audio: with a transcript (e.g. a sync response requested with `timestamps: true`) every word gets a speaker and `utterances` are filled; without one only `segments` and `speakers` come back. Throws `DiarizationError`. Host: `diarizationBaseUrl` (`https://diarization.assemblyai.com`; data zones `https://diarization.us.assemblyai.com`, `https://diarization.eu.assemblyai.com`)
 - `client.streaming.transcriber(params)` — Create a real-time streaming session
 - `client.llmGateway.chatCompletions(request)` — OpenAI-compatible chat completions
 - `client.llmGateway.listModels()` — List models available on the LLM Gateway
@@ -122,6 +123,12 @@ transcriber.on("speakerRevision", (event) => {
   }
 });
 ```
+
+**Resumable speaker labels** (connection-time only, requires `speakerLabels`).
+Open with `resumable: true` and keep `Begin.id`; reconnect within 3 minutes
+with `resumeId: <id>` so the same speakers keep the same labels. The new
+session's `Begin.resumed` says whether the state was restored; when `false`, a
+`Warning` with code 4002 says why and labels start fresh.
 
 **Dual-channel streaming (e.g. mic + system audio in a browser):**
 
@@ -480,12 +487,12 @@ strings, when present).
 
 ## Text-to-Speech
 
-One text per HTTP request, or a WebSocket session for voice agents. Request fields use the API's names (`voice_id`, `sample_rate`, `encoding`, `container`); session parameters are camelCase (`voiceId`, `sampleRate`, `wordBoundaries`, `inactivityTimeout`, `token`). Models: `assemblyai-tts-1-1` (25 languages, the default in all of them) and `assemblyai-tts-1` (6 languages), in `model_id` / `modelId` (`TextToSpeechModel`), best left out unless a model must be pinned; `language` is the English name (`TextToSpeechLanguage`), and both stay open strings the API checks. Without `voice_id` / `voiceId` the API uses the language's default voice (`aai-kyla` in English). From plain JavaScript, a request's camelCase `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent` are sent as their snake_case fields with a warning (the snake_case value wins when both differ), and a session warns on the snake_case names it ignores. Host: `ttsBaseUrl` (`https://tts.us.assemblyai.com`; EU: `https://tts.eu.assemblyai.com`).
+One text per HTTP request, or a WebSocket session for voice agents. Request fields use the API's names (`voice_id`, `sample_rate`, `encoding`, `container`); session parameters are camelCase (`voiceId`, `sampleRate`, `wordBoundaries`, `inactivityTimeout`, `token`). Models: `assemblyai-tts-1-1` (25 languages, the default in all of them) and `assemblyai-tts-1` (6 languages), in `model_id` / `modelId` (`TextToSpeechModel`), best left out unless a model must be pinned; `language` is the English name (`TextToSpeechLanguage`), and both stay open strings the API checks. Without `voice_id` / `voiceId` the API uses the language's default voice. From plain JavaScript, a request's camelCase `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent` are sent as their snake_case fields with a warning (the snake_case value wins when both differ), and a session warns on the snake_case names it ignores. Host: `ttsBaseUrl` (`https://tts.us.assemblyai.com`; EU: `https://tts.eu.assemblyai.com`).
 
 ```typescript
 const { audio } = await client.tts.synthesize({
   text: "Hello.",
-  voice_id: "aai-jane",
+  voice_id: "aai-montgomery",
   container: "wav",
 });
 
@@ -496,7 +503,7 @@ const speech = await client.tts.stream({
 });
 for await (const chunk of speech) send(chunk); // chunk sizes vary; re-frame to 160 B for 20 ms
 
-const session = client.tts.session({ voiceId: "aai-jane" });
+const session = client.tts.session({ voiceId: "aai-montgomery" });
 await session.connect();
 for await (const chunk of session.speak("Hello.")) play(chunk);
 session.cancel(); // barge-in: ends the current audio() iteration at once

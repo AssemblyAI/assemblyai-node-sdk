@@ -1,8 +1,16 @@
 # Changelog
 
-## [4.44.0]
+## [4.45.0]
 
 - Add `speaker_labels` to `SyncTranscriptionConfig`: `client.sync.transcribe()` labels each word with its speaker, in the new optional `SyncWord` fields `speaker` (a letter, `A` for the first speaker heard) and `speaker_confidence` (0 to 1, absent when diarization has none for the word). The labels turn on word timestamps. A labelled `transcribe()` sends the audio in one request to `POST /v1/transcribe`; without `speaker_labels`, requests are unchanged. Diarization failures throw `SyncTranscriptError` with `errorCode` `speaker_labels_rate_limited` (429), `speaker_labels_unavailable` (503) or `speaker_labels_failed` (502), and `retryAfter` when the server sets `Retry-After`
+
+## [4.44.1]
+
+- Add resumable speaker labels to streaming: `resumable` (sent as `resumable`) keeps a `speakerLabels` session's speaker state for 3 minutes after it ends, and `resumeId` (sent as `resume_id`) resumes it from an earlier session's `Begin.id` so the same speakers keep the same labels. `BeginEvent` gains `resumed`, present only for a session opened with `resumeId`; when `false`, a `Warning` with code 4002 says why
+
+## [4.44.0]
+
+- Add the Diarization API: `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` posts audio, and optionally a transcript with word timings in ms, to `/v1/diarize` and returns `DiarizationResponse` (`words` and `utterances` with speaker labels, `segments`, `speakers`, `audio_duration_ms`, `session_id`, `request_time_ms`). A `SyncTranscriptResponse` can be passed as the transcript; without one only `segments` and `speakers` are filled. The audio content type is inferred from the file extension (`audio/wav`, `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/mp4`, `audio/webm`, raw `audio/pcm` with `config.sample_rate` and `channels`). Failures throw `DiarizationError` (`status`, `errorCode`, `retryAfter`). A request times out after 630 s unless `timeout` is set, and a transcript where no word has `start` and `end` throws before the upload. New client option `diarizationBaseUrl` (default `https://diarization.assemblyai.com`; `https://diarization.us.assemblyai.com` and `https://diarization.eu.assemblyai.com` for the data zones)
 
 ## [4.43.8]
 
