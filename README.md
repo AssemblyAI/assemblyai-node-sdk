@@ -382,6 +382,43 @@ for (const word of result.words) {
 </details>
 
 <details>
+<summary>Label speakers</summary>
+
+Set `speaker_labels: true` to label each word with its speaker. `speaker` is a
+letter, `A` for the first speaker heard, then `B`, and so on.
+`speaker_confidence` (0 to 1) is absent on a word diarization has no confidence
+for. Speaker labels turn on word timestamps.
+
+```typescript
+const result = await client.sync.transcribe("./call.wav", {
+  speaker_labels: true,
+});
+for (const word of result.words) {
+  console.log(word.speaker, word.text, word.start, word.end);
+}
+```
+
+A labelled `transcribe()` sends the audio in one request to `/v1/transcribe`,
+where diarization runs alongside transcription, so the request takes the longer
+of the two.
+
+`transcribeLive()` and `openLive()` take `speaker_labels` too:
+
+```typescript
+const session = client.sync.openLive({
+  sample_rate: 16_000,
+  channels: 1,
+  speaker_labels: true,
+});
+```
+
+On a live upload diarization starts once the audio ends, so the wait after the
+last chunk covers diarization as well as the final segment. `post_speech_ms` on
+the result measures that wait.
+
+</details>
+
+<details>
 <summary>Pre-warm the connection</summary>
 
 The sync API is a single request/response, so a `transcribe()` that connects on
@@ -518,6 +555,8 @@ Caveats, for both live entry points:
   `result()` (or from the awaited `transcribeLive()`). A malformed key is
   rejected at once; a key that fails deeper checks can surface a few seconds
   in, once the server reaches its first segment
+- With `speaker_labels`, `speaker_labels_unavailable` can arrive part-way
+  through the upload or once the audio ends
 - Raw PCM needs `sample_rate` and `channels` in the config; WAV reads them from
   its header
 
@@ -529,6 +568,11 @@ Caveats, for both live entry points:
 Failures throw a `SyncTranscriptError` with the HTTP `status`, a machine-readable
 `errorCode` (`bad_audio`, `audio_too_large`, `capacity_exceeded`, …), and
 `retryAfter` (seconds) on 429/503 responses.
+
+With `speaker_labels`, diarization failures have their own codes:
+`speaker_labels_rate_limited` (429), `speaker_labels_unavailable` (503) and
+`speaker_labels_failed` (502). The first two carry `retryAfter` when the server
+sets `Retry-After`.
 
 ```typescript
 import { SyncTranscriptError } from "assemblyai";
