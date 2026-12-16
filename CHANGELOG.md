@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.44.2]
+
+- Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
+
 ## [4.44.1]
 
 - Add resumable speaker labels to streaming: `resumable` (sent as `resumable`) keeps a `speakerLabels` session's speaker state for 3 minutes after it ends, and `resumeId` (sent as `resume_id`) resumes it from an earlier session's `Begin.id` so the same speakers keep the same labels. `BeginEvent` gains `resumed`, present only for a session opened with `resumeId`; when `false`, a `Warning` with code 4002 says why

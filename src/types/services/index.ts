@@ -3,6 +3,7 @@ import { UserAgent } from "..";
 type BaseServiceParams = {
   apiKey: string;
   baseUrl?: string;
+  /** The Streaming API base URL, as `https://` or `wss://`, for `streaming.transcriber()` and `streaming.createTemporaryToken()`. Defaults to `https://streaming.assemblyai.com`; `https://streaming.us.assemblyai.com` and `https://streaming.eu.assemblyai.com` keep audio in the US or EU. */
   streamingBaseUrl?: string;
   syncBaseUrl?: string;
   dictationBaseUrl?: string;
