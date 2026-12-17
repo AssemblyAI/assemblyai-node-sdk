@@ -27,6 +27,40 @@ beforeEach(() => {
 });
 
 describe("transcript", () => {
+  it("recovers from a transient poll error without resubmitting", async () => {
+    fetchMock.mockResponses(
+      JSON.stringify({ id: transcriptId, status: "queued" }),
+      ["Bad gateway", { status: 502 }],
+      JSON.stringify({ id: transcriptId, status: "completed" }),
+    );
+
+    await expect(
+      assembly.transcripts.transcribe(
+        { audio_url: remoteAudioURL },
+        { pollingInterval: 1 },
+      ),
+    ).resolves.toMatchObject({ id: transcriptId, status: "completed" });
+
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["POST", "GET", "GET"]);
+  });
+
+  it("preserves the transcript ID when a permanent polling error occurs", async () => {
+    fetchMock.mockResponses(
+      JSON.stringify({ id: transcriptId, status: "queued" }),
+      [JSON.stringify({ error: "Forbidden" }), { status: 403 }],
+    );
+
+    await expect(
+      assembly.transcripts.transcribe({ audio_url: remoteAudioURL }),
+    ).rejects.toMatchObject({
+      transcriptId,
+      cause: expect.objectContaining({ status: 403, message: "Forbidden" }),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("create should create the transcript object with a remote url", async () => {
     fetchMock.doMockOnceIf(
       requestMatches({ url: "/v2/transcript", method: "POST" }),

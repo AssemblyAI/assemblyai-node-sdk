@@ -3,6 +3,15 @@ import { DEFAULT_FETCH_INIT } from "#fetch";
 import { BaseServiceParams, Error as JsonError } from "..";
 import { buildUserAgent } from "../utils/userAgent";
 
+export class HttpResponseError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /**
  * Base class for services that communicate with the API.
  */
@@ -68,10 +77,14 @@ export abstract class BaseService {
         } catch {
           /* empty */
         }
-        if (json?.error) throw new Error(json.error);
-        throw new Error(text);
+        if (json?.error)
+          throw new HttpResponseError(json.error, response.status);
+        throw new HttpResponseError(text, response.status);
       }
-      throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+      throw new HttpResponseError(
+        `HTTP Error: ${response.status} ${response.statusText}`,
+        response.status,
+      );
     }
 
     return response;

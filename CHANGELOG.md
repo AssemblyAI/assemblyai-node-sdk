@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Retry transient transcript polling failures without submitting another transcription. Polling errors include the transcript ID so callers can resume later.
+
 ## [4.44.2]
 
 - Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
