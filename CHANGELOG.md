@@ -4,6 +4,22 @@
 
 - Retry transient transcript polling failures without submitting another transcription. Polling errors include the transcript ID so callers can resume later.
 
+## [4.44.2]
+
+- Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
+
+## [4.44.1]
+
+- Add resumable speaker labels to streaming: `resumable` (sent as `resumable`) keeps a `speakerLabels` session's speaker state for 3 minutes after it ends, and `resumeId` (sent as `resume_id`) resumes it from an earlier session's `Begin.id` so the same speakers keep the same labels. `BeginEvent` gains `resumed`, present only for a session opened with `resumeId`; when `false`, a `Warning` with code 4002 says why
+
+## [4.44.0]
+
+- Add the Diarization API: `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` posts audio, and optionally a transcript with word timings in ms, to `/v1/diarize` and returns `DiarizationResponse` (`words` and `utterances` with speaker labels, `segments`, `speakers`, `audio_duration_ms`, `session_id`, `request_time_ms`). A `SyncTranscriptResponse` can be passed as the transcript; without one only `segments` and `speakers` are filled. The audio content type is inferred from the file extension (`audio/wav`, `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/mp4`, `audio/webm`, raw `audio/pcm` with `config.sample_rate` and `channels`). Failures throw `DiarizationError` (`status`, `errorCode`, `retryAfter`). A request times out after 630 s unless `timeout` is set, and a transcript where no word has `start` and `end` throws before the upload. New client option `diarizationBaseUrl` (default `https://diarization.assemblyai.com`; `https://diarization.us.assemblyai.com` and `https://diarization.eu.assemblyai.com` for the data zones)
+
+## [4.43.8]
+
+- Fix the User-Agent on Deno: the SDK reported `runtime_env=Node/<version>` (Deno's Node compatibility version) because the Deno check tested `process.versions.bun`. On Deno it now reports `runtime_env=Deno/<version>`, or leaves `runtime_env` out when `navigator.userAgent` already names Deno, as on Node 21+
+
 ## [4.43.7]
 
 - Add the Text-to-Speech model `assemblyai-tts-1-1`, which speaks 25 languages, to the known values of `model_id` and the session's `modelId` (new type `TextToSpeechModel`), and its 19 new languages to `TextToSpeechLanguage`: `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`. `assemblyai-tts-1-1` is the API's default model in every language, so `model_id` can be left out. Both fields still take any string, which the SDK sends as given; no runtime change

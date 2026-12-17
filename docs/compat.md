@@ -63,7 +63,7 @@ However, there are still incompatibilities between Node.js and the browser.
 
   const session = new TextToSpeechSession({
     token: await getToken(), // getToken is a function for you to implement
-    voiceId: "aai-jane",
+    voiceId: "aai-montgomery",
   });
   await session.connect();
   ```
