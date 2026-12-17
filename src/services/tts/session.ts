@@ -340,7 +340,7 @@ function errorFromClose(code: number, reason: string): TextToSpeechError {
  *
  * @example
  * ```ts
- * const session = client.tts.session({ voiceId: "aai-jane" });
+ * const session = client.tts.session({ voiceId: "aai-montgomery" });
  * await session.connect();
  * for await (const chunk of session.speak("Hello there.")) play(chunk);
  * await session.close();

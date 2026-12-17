@@ -757,6 +757,65 @@ can be correlated with the request.
 
 </details>
 
+### Diarize speakers
+
+`client.diarization` labels who spoke when. Post the audio together with a
+transcript that has word timings, such as a sync transcript requested with
+`timestamps: true`, and every word comes back with a speaker (`A`, `B`, ...),
+grouped into utterances. Requests go to `diarizationBaseUrl`,
+`https://diarization.assemblyai.com` by default; pass
+`https://diarization.us.assemblyai.com` or
+`https://diarization.eu.assemblyai.com` to keep them in the US or EU data zone.
+
+```typescript
+const transcript = await client.sync.transcribe("./call.wav", {
+  timestamps: true,
+});
+const { utterances } = await client.diarization.diarize({
+  audio: "./call.wav",
+  transcript, // only `words` is sent
+});
+for (const u of utterances) console.log(`${u.speaker}: ${u.text}`);
+```
+
+Leave out `transcript` to diarize the audio alone, for example in parallel with
+transcription: `words` and `utterances` come back empty, and `segments` (speaker
+turns with `start`/`end` in ms) and `speakers` are filled.
+
+<details>
+<summary>Audio formats, config and errors</summary>
+
+`audio` takes a local file path, a data URL, raw bytes, a Blob/File or a
+readable stream (read whole before sending), but not a URL. Its content type
+picks the decoder and is inferred from the file extension: `audio/wav` (also
+the default), `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`,
+`audio/mp4`, `audio/webm`, or raw `audio/pcm`, which needs `sample_rate` and
+`channels` in `config`. Without an extension, a Blob's `type` or a data URL's
+media type is used. Pass `contentType` to override it.
+
+```typescript
+const result = await client.diarization.diarize(
+  {
+    audio: pcmBytes,
+    config: { sample_rate: 16_000, channels: 1 },
+  },
+  { timeout: 120_000 },
+);
+```
+
+Requests time out after 630 s unless you pass `timeout`. On Node, the built-in
+`fetch` also gives up after 300 s without response headers, and the server can
+take up to 310 s after the upload. To prevent this, use
+`setGlobalDispatcher(new Agent({ headersTimeout: 330_000 }))` from the `undici`
+package. A transcript where no
+word has `start` and `end` throws before the upload. Failures throw
+`DiarizationError` with `.status` (401 for a missing or invalid key, 400 for a
+validation failure, 408 for a slow upload, 429 for too many requests),
+`.errorCode` (the snake_cased problem-details title, e.g. `unauthorized`) and
+`.retryAfter`.
+
+</details>
+
 ### Transcribe streaming audio
 
 Refer to [AssemblyAI's streaming documentation](https://www.assemblyai.com/docs/streaming/getting-started/transcribe-streaming-audio) for full code examples.
@@ -836,21 +895,21 @@ await transcriber.close();
 
 An HTTP request takes the API's own field names. A session takes the same options in camelCase, like the other session clients of this SDK.
 
-| HTTP request (snake_case)  | Session (camelCase)      | Values                                                                                                                                    | Default                    |
-| -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `text`                     |                          | 1 to 5,000 characters                                                                                                                     |                            |
-| `voice_id`                 | `voiceId`                | a voice of the AssemblyAI voice library by its slug, such as `aai-jane`, `aai-alba` or `aai-michael`, or a voice cloned in your dashboard | `aai-kyla` in English      |
-| `model_id`                 | `modelId`                | `assemblyai-tts-1` (6 languages) or `assemblyai-tts-1-1` (25 languages)                                                                   | the region's default model |
-| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`; 19 more on `assemblyai-tts-1-1` ([list](#speak-another-language))      | the voice's own language   |
-| `sample_rate`              | `sampleRate`             | 8000, 16000, 22050, 24000, 44100, 48000                                                                                                   | 24000                      |
-| `encoding`                 | `encoding`               | `pcm_s16le`, `pcm_mulaw` or `pcm_alaw` for telephony, `mp3` over HTTP only                                                                | `pcm_s16le`                |
-| `container`                |                          | `raw` or `wav`, with a PCM or G.711 encoding                                                                                              | `raw`                      |
-| `bit_rate`                 |                          | MP3 bits per second: 32000, 48000, 64000, 96000, 128000                                                                                   | 64000                      |
-| `extend_biometric_consent` | `extendBiometricConsent` | `true` renews the consent of the cloned voice in `voice_id`                                                                               | `false`                    |
-|                            | `wordBoundaries`         | `true` sends word timings per request                                                                                                     | `false`                    |
-|                            | `inactivityTimeout`      | seconds without a frame before the API closes the session, 5 to 120                                                                       | 120                        |
+| HTTP request (snake_case)  | Session (camelCase)      | Values                                                                                                                                          | Default                      |
+| -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `text`                     |                          | 1 to 5,000 characters                                                                                                                           |                              |
+| `voice_id`                 | `voiceId`                | a voice of the AssemblyAI voice library by its slug, such as `aai-montgomery`, `aai-alba` or `aai-michael`, or a voice cloned in your dashboard | the language's default voice |
+| `model_id`                 | `modelId`                | `assemblyai-tts-1` (6 languages) or `assemblyai-tts-1-1` (25 languages)                                                                         | the region's default model   |
+| `language`                 | `language`               | `english`, `spanish`, `german`, `french`, `italian`, `portuguese`; 19 more on `assemblyai-tts-1-1` ([list](#speak-another-language))            | the voice's own language     |
+| `sample_rate`              | `sampleRate`             | 8000, 16000, 22050, 24000, 44100, 48000                                                                                                         | 24000                        |
+| `encoding`                 | `encoding`               | `pcm_s16le`, `pcm_mulaw` or `pcm_alaw` for telephony, `mp3` over HTTP only                                                                      | `pcm_s16le`                  |
+| `container`                |                          | `raw` or `wav`, with a PCM or G.711 encoding                                                                                                    | `raw`                        |
+| `bit_rate`                 |                          | MP3 bits per second: 32000, 48000, 64000, 96000, 128000                                                                                         | 64000                        |
+| `extend_biometric_consent` | `extendBiometricConsent` | `true` renews the consent of the cloned voice in `voice_id`                                                                                     | `false`                      |
+|                            | `wordBoundaries`         | `true` sends word timings per request                                                                                                           | `false`                      |
+|                            | `inactivityTimeout`      | seconds without a frame before the API closes the session, 5 to 120                                                                             | 120                          |
 
-Without a voice, a request or session speaks with the default voice of its language: `aai-kyla` in English (also when `language` is left out), `aai-antonioluis` in Spanish, `aai-magdalena` in German, `aai-giada` in Italian, `aai-nelson` in Portuguese and `aai-donatien` in French. The defaults may change: name a voice to keep the same one.
+Without a voice, a request or session speaks with the default voice of its language (English when `language` is left out), such as `aai-antonioluis` in Spanish, `aai-magdalena` in German, `aai-giada` in Italian, `aai-nelson` in Portuguese and `aai-donatien` in French. The defaults may change: name a voice to keep the same one.
 
 Plain JavaScript gets no type check of these names, so an HTTP request also takes the camelCase names `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent`: the SDK sends each as its snake_case field and warns once. The API checks such a value as it checks the snake_case field, so one it refuses, such as a `bitRate` without the `mp3` encoding, fails with a `TextToSpeechError`. When a request gives both names of a field with different values, the SDK sends the snake_case value and warns once. A session ignores the snake_case names (`voice_id`, `model_id`, `sample_rate`, `extend_biometric_consent`, `word_boundaries`, `inactivity_timeout`) and warns once when it gets one.
 
@@ -861,7 +920,7 @@ import { writeFileSync } from "fs";
 
 const response = await client.tts.synthesize({
   text: "Hello from AssemblyAI.",
-  voice_id: "aai-jane",
+  voice_id: "aai-montgomery",
   container: "wav",
 });
 writeFileSync("hello.wav", response.audio);
@@ -929,7 +988,7 @@ For a barge-in, pass `{ signal }` as the second argument and abort it: the downl
 A `TextToSpeechSession` keeps one WebSocket open and speaks text as it is written, so an LLM's reply can be voiced sentence by sentence with no per-request handshake. `speak()` sends one text and returns its audio; `generate()` / `flush()` do the same in two steps, so tokens can be sent as they arrive; `cancel()` is the barge-in. `close()` ends the session and resolves with its summary once the API has spoken the text still pending. It stops waiting after `terminateTimeout` milliseconds (default 35,000) without a message from the API; an `audio()` iteration still running then rejects with a retryable `TextToSpeechError`, and `close()` resolves `undefined`. Calling `close()` again, or from two places at once, waits for the same end. Once `close()` has sent `Terminate` the API reads nothing more, so `generate()`, `flush()`, `cancel()` and `speak()` throw instead of sending text that would never be spoken, and `keepAlive()` does nothing; once the session has ended they say so, and that `connect()` opens a new one. Text need not wait for `connect()` to resolve: what is sent while the socket opens is held and sent the moment it opens (see [Keep the time to first audio low](#keep-the-time-to-first-audio-low)).
 
 ```typescript
-const session = client.tts.session({ voiceId: "aai-jane" });
+const session = client.tts.session({ voiceId: "aai-montgomery" });
 await session.connect();
 
 for (const sentence of llmReplySentences()) {
@@ -943,7 +1002,7 @@ console.log(summary?.audio_duration_seconds, "s spoken");
 Streaming the text in as it is generated, with a barge-in. The API speaks a complete sentence before `flush()` once more text has arrived after it and the request is long enough, about 200 characters, or 50 for the first sentence of text sent in several `generate()` calls; a shorter request, or one whose last sentence has nothing after it yet, is spoken at `flush()`. So read `session.audio()` with no id while the tokens are still being sent:
 
 ```typescript
-const session = client.tts.session({ voiceId: "aai-jane" });
+const session = client.tts.session({ voiceId: "aai-montgomery" });
 await session.connect();
 
 let interrupted = false;
@@ -989,7 +1048,7 @@ import { TextToSpeechSession } from "assemblyai";
 
 const session = new TextToSpeechSession({
   token: await getToken(), // fetches a new token from your server
-  voiceId: "aai-jane",
+  voiceId: "aai-montgomery",
   // websocketBaseUrl: "wss://tts.eu.assemblyai.com/v1/ws", // EU data zone
 });
 await session.connect();
