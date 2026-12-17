@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.44.3]
+
+- Fix `transcripts.transcribe()`/`submit()` treating a local file path that starts with `http` (e.g. `http_interview.mp3`) as a URL instead of uploading it, and reading an uppercase-scheme URL such as `HTTPS://…` as a local file. Only `http://` and `https://` (any case) count as URLs now, matching `client.sync` and `client.dictation`.
+
 ## [4.44.2]
 
 - Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
