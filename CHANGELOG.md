@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Allow streaming transcribers to reconnect from a server disconnect without re-registering event listeners.
+
 ## [4.44.2]
 
 - Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
