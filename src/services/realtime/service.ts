@@ -9,6 +9,7 @@ import {
   RealtimeEvents,
   RealtimeListeners,
   RealtimeTranscriberParams,
+  RealtimeConnectOptions,
   RealtimeMessage,
   RealtimeTranscript,
   PartialTranscript,
@@ -30,6 +31,7 @@ const terminateSessionMessage = `{"terminate_session":true}`;
  * giving up. The socket is closed either way, so this only bounds the wait.
  */
 const DEFAULT_TERMINATION_TIMEOUT_MS = 5000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
 type BufferLike =
   | string
@@ -185,15 +187,26 @@ export class RealtimeTranscriber {
 
   /**
    * Connect to the server and begin a new session.
+   * @param options - Connection timeout options.
    * @returns A promise that resolves when the connection is established and the session begins.
    */
-  connect() {
+  connect(options: RealtimeConnectOptions = {}) {
     return new Promise<SessionBeginsEventData>((resolve, reject) => {
       if (this.socket) {
         throw new Error("Already connected");
       }
 
       this.connectReject = reject;
+      const timeoutMs = options.timeout ?? DEFAULT_CONNECT_TIMEOUT_MS;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const failConnect = (error: Error) => {
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+        this.connectReject = undefined;
+        this.discardPendingSocket();
+        reject(error);
+      };
 
       const url = this.connectionUrl();
 
@@ -212,6 +225,14 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         });
       }
       this.socket!.binaryType = "arraybuffer";
+
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          failConnect(
+            new Error(`Realtime connection timed out after ${timeoutMs}ms`),
+          );
+        }, timeoutMs);
+      }
 
       this.socket!.onopen = () => {
         if (
@@ -236,9 +257,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         this.resolveSessionTermination();
         const rejectConnect = this.connectReject;
         if (rejectConnect) {
-          this.connectReject = undefined;
-          this.discardPendingSocket();
-          rejectConnect(
+          failConnect(
             new Error(
               `Realtime connection closed before session started: ${code} ${reason ?? ""}`.trim(),
             ),
@@ -256,9 +275,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         // the handshake.
         const rejectConnect = this.connectReject;
         if (rejectConnect) {
-          this.connectReject = undefined;
-          this.discardPendingSocket();
-          rejectConnect(error);
+          failConnect(error);
         }
         this.listeners.error?.(error);
       };
@@ -266,7 +283,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       this.socket!.onmessage = ({ data }: MessageEvent) => {
         const message = JSON.parse(data.toString()) as RealtimeMessage;
         if ("error" in message) {
-          this.listeners.error?.(new RealtimeError(message.error));
+          const error = new RealtimeError(message.error);
+          if (this.connectReject) failConnect(error);
+          this.listeners.error?.(error);
           return;
         }
         switch (message.message_type) {
@@ -277,6 +296,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             };
             // Session started successfully — clear the rejection handler so
             // subsequent onerror calls (after handshake) only fire listeners.
+            if (timer) clearTimeout(timer);
+            timer = undefined;
             this.connectReject = undefined;
             resolve(openObject);
             this.listeners.open?.(openObject);
