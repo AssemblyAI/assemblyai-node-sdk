@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.44.3]
+
+- Fix `client.diarization.diarize()` hanging when aborted while reading a web `ReadableStream`. It now rejects with the abort reason and releases the reader before any upload starts.
+
 ## [4.44.2]
 
 - Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well

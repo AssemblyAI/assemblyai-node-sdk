@@ -104,6 +104,57 @@ beforeEach(() => {
 });
 
 describe("diarization", () => {
+  it("rejects an already aborted request without acquiring a reader", async () => {
+    const audio = new ReadableStream<Uint8Array>();
+    const getReader = jest.spyOn(audio, "getReader");
+    const controller = new AbortController();
+    controller.abort();
+
+    const request = assembly.diarization.diarize(
+      { audio },
+      { signal: controller.signal },
+    );
+    expect(getReader).not.toHaveBeenCalled();
+    await expect(request).rejects.toBe(controller.signal.reason);
+    expect(audio.locked).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("interrupts a pending read without waiting for source cleanup", async () => {
+    const cancel = jest.fn(() => new Promise<void>(() => {}));
+    const audio = new ReadableStream<Uint8Array>({ cancel });
+    const controller = new AbortController();
+    const reason = new Error("job cancelled");
+    const request = assembly.diarization.diarize(
+      { audio },
+      { signal: controller.signal },
+    );
+    expect(audio.locked).toBe(true);
+    controller.abort(reason);
+
+    await expect(request).rejects.toBe(reason);
+    expect(cancel).toHaveBeenCalledWith(reason);
+    expect(audio.locked).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("releases the reader and removes the abort listener on read failure", async () => {
+    const failure = new Error("source failed");
+    const audio = new ReadableStream<Uint8Array>({
+      pull(source) {
+        source.error(failure);
+      },
+    });
+    const { signal } = new AbortController();
+    const remove = jest.spyOn(signal, "removeEventListener");
+    await expect(
+      assembly.diarization.diarize({ audio }, { signal }),
+    ).rejects.toBe(failure);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(audio.locked).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("should diarize audio alone, without a transcript part", async () => {
     mockResponse(segmentsOnly);
     const result = await assembly.diarization.diarize({

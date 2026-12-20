@@ -93,7 +93,12 @@ export class DiarizationService extends BaseService {
     if (request.contentType && /[\r\n]/.test(request.contentType)) {
       throw new Error("contentType must not contain CR or LF");
     }
-    const { bytes, filename, suffix, mime } = await readAudio(request.audio);
+    options.signal?.throwIfAborted();
+    const { bytes, filename, suffix, mime } = await readAudio(
+      request.audio,
+      options.signal,
+    );
+    options.signal?.throwIfAborted();
     const wantsPcm =
       config.sample_rate !== undefined || config.channels !== undefined;
     // Without an extension, a Blob's type or a data URL's media type is used.
@@ -163,7 +168,10 @@ function checkTimings(transcript: DiarizationRequest["transcript"]): void {
  * Read any accepted audio input into bytes, with the file name and extension
  * it carries, if any. URLs are rejected: the API has no URL ingestion.
  */
-async function readAudio(input: DiarizationAudioInput): Promise<{
+async function readAudio(
+  input: DiarizationAudioInput,
+  signal?: AbortSignal,
+): Promise<{
   bytes: Uint8Array;
   filename?: string;
   suffix: string;
@@ -186,7 +194,7 @@ async function readAudio(input: DiarizationAudioInput): Promise<{
     }
     const path = getPath(input) ?? input;
     return named(
-      await readAsyncIterable(liveChunks(await readFile(path))),
+      await readAsyncIterable(liveChunks(await readFile(path), signal)),
       path,
     );
   }
@@ -208,7 +216,7 @@ async function readAudio(input: DiarizationAudioInput): Promise<{
     // fs.ReadStream carries the path it was opened from.
     const path = (input as { path?: unknown }).path;
     return named(
-      await readAsyncIterable(liveChunks(input)),
+      await readAsyncIterable(liveChunks(input, signal)),
       typeof path === "string" ? path : undefined,
     );
   }
