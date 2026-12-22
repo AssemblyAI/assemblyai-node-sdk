@@ -413,7 +413,7 @@ upload, the transcription and the LLM pass; the service caps audio at 120 s. `si
 
 ## LLM Gateway
 
-`client.llmGateway` targets the LLM Gateway host (`llm-gateway.assemblyai.com`, override with the
+`client.llmGateway` targets the LLM Gateway host (`llmgw.us.assemblyai.com`; `llmgw.eu.assemblyai.com` for the EU data zone, set with the
 `llmGatewayBaseUrl` client option). It exposes an OpenAI-compatible chat completions API,
 AssemblyAI's Speech Understanding endpoints, and decisions.
 
