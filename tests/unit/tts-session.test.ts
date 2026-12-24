@@ -2344,6 +2344,38 @@ describe("tts session", () => {
       api.answerCancel = false;
     });
 
+    it.each([
+      ["reported", { total_input_char_length: 58 }, 58],
+      ["not reported", {}, undefined],
+    ])(
+      "the cancelled event has the billed characters: %s",
+      async (_name, fields, expected) => {
+        // Given an API whose Cancelled frame has the count, or leaves it out
+        const session = client.tts.session({ websocketBaseUrl });
+        const billed: (number | undefined)[] = [];
+        session.on("cancelled", (event) =>
+          billed.push(event.total_input_char_length),
+        );
+        await connect(session);
+
+        // When a request is cancelled
+        session.generate("Never spoken.");
+        session.cancel();
+        api.sockets[0].send(
+          JSON.stringify({
+            type: "Cancelled",
+            audio_duration_seconds: 0.4,
+            ...fields,
+          }),
+        );
+        await tick();
+
+        // Then the event has the count, or undefined
+        expect(billed).toEqual([expected]);
+        await session.close();
+      },
+    );
+
     it("cancel() returns the id it takes, and the next flush() the one after", async () => {
       const session = client.tts.session({ websocketBaseUrl });
       await connect(session);
