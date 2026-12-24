@@ -1,8 +1,12 @@
 # Changelog
 
-## [4.44.3]
+## [4.45.1]
 
 - Rename the word timings setting of a Text-to-Speech session to the API's current name: the session option `wordTimestamps` (sent as `word_timestamps`), the `wordTimestamps` event and its type `TtsWordTimestampsEvent` (`type: "WordTimestamps"`, with the same `flush_id`, `audio_start_ms` and `words` as before). The session now always sends `word_timestamps`, never `word_boundaries`, so the API answers with `WordTimestamps` frames and with the `word_timestamps` and `word_timestamps_requested` keys in `Begin.configuration`. Word timings stay off unless asked for. `wordBoundaries`, the `wordBoundaries` event and `TtsWordBoundariesEvent` are deprecated and keep working: the option is sent as `word_timestamps`, a `wordBoundaries` listener receives every word timings event with `type: "WordBoundaries"`, and `Begin.configuration` carries the word timings keys under both names. `wordTimestamps` and `wordBoundaries` with different values throw when the session is created. A session still reads the `WordBoundaries` frames and the earlier `Begin` keys of an API that predates `word_timestamps`. The snake_case warning now also names `word_timestamps`, and points `word_boundaries` at `wordTimestamps`
+
+## [4.45.0]
+
+- Change the default LLM Gateway host to the regional `https://llmgw.us.assemblyai.com` (was `https://llm-gateway.assemblyai.com`). For the EU data zone, set `llmGatewayBaseUrl` to `https://llmgw.eu.assemblyai.com`
 
 ## [4.44.2]
 
