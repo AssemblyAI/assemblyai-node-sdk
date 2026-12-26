@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.45.1]
+
+- Fix `transcripts.transcribe()`/`submit()` treating a local file path that starts with `http` (e.g. `http_interview.mp3`) as a URL instead of uploading it, and reading an uppercase-scheme URL such as `HTTPS://…` as a local file. Only `http://` and `https://` (any case) count as URLs now, matching `client.sync` and `client.dictation`.
+
 ## [4.45.0]
 
 - Change the default LLM Gateway host to the regional `https://llmgw.us.assemblyai.com` (was `https://llm-gateway.assemblyai.com`). For the EU data zone, set `llmGatewayBaseUrl` to `https://llmgw.eu.assemblyai.com`
