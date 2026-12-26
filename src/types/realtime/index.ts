@@ -57,6 +57,15 @@ type CreateRealtimeTranscriberParams = {
     }
 );
 
+type RealtimeConnectOptions = {
+  /**
+   * Maximum time in milliseconds to wait for the WebSocket handshake and
+   * `SessionBegins` message. Set to `0` to disable the timeout.
+   * @defaultValue 10000
+   */
+  timeout?: number;
+};
+
 /**
  * @deprecated Use CreateRealtimeTranscriberParams instead
  */
@@ -155,4 +164,5 @@ export type {
   SessionBeginsEventData,
   RealtimeListeners,
   RealtimeTokenParams,
+  RealtimeConnectOptions,
 };
