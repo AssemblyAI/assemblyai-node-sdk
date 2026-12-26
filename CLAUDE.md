@@ -48,10 +48,12 @@ const client = new AssemblyAI({
 - `client.dictation.transcribeLive(audio, config?, options?)` — Dictation: upload a short spoken note as it is spoken and get one finished transcript back, optionally rewritten by an LLM
 - `client.dictation.openLive(config?, options?)` — Open a dictation upload that audio is pushed into (`write()` / `close()` / `result()`), for callback-driven sources
 - `client.dictation.warm()` — Pre-open the connection to the dictation API so the next request skips the handshake
+- `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` — Speaker labels for audio: with a transcript (e.g. a sync response requested with `timestamps: true`) every word gets a speaker and `utterances` are filled; without one only `segments` and `speakers` come back. Throws `DiarizationError`. Host: `diarizationBaseUrl` (`https://diarization.assemblyai.com`; data zones `https://diarization.us.assemblyai.com`, `https://diarization.eu.assemblyai.com`)
 - `client.streaming.transcriber(params)` — Create a real-time streaming session
 - `client.llmGateway.chatCompletions(request)` — OpenAI-compatible chat completions
 - `client.llmGateway.listModels()` — List models available on the LLM Gateway
 - `client.llmGateway.understanding(request)` / `client.llmGateway.validateUnderstanding(request)` — Run or validate a Speech Understanding request
+- `client.llmGateway.decisions(request)` — Answer predicate, choice, or score questions about an input
 - `client.tts.synthesize({ text, voice_id? })` — Text-to-speech in one request: the complete audio (`TextToSpeechResponse.audio`, a Uint8Array) plus the response header fields
 - `client.tts.stream(request, { signal? })` — Text-to-speech audio as it is generated: a `TextToSpeechStream`, an async iterable of Uint8Array chunks with `info` (header fields), `body`, `bytes()` and `cancel()`
 - `client.tts.session({ voiceId })` — WebSocket `TextToSpeechSession` that speaks text as it is written (voice agents): `connect({ token? })` (text sent before it resolves is held until the socket opens), `speak(text)` (async iterable), `generate()`/`flush()`/`audio(flushId?)`, `cancel()`, `keepAlive()`, `close()`, `on("begin"|"audio"|"flushDone"|"wordBoundaries"|"cancelled"|"termination"|"error"|"close", fn)`
@@ -121,6 +123,12 @@ transcriber.on("speakerRevision", (event) => {
   }
 });
 ```
+
+**Resumable speaker labels** (connection-time only, requires `speakerLabels`).
+Open with `resumable: true` and keep `Begin.id`; reconnect within 3 minutes
+with `resumeId: <id>` so the same speakers keep the same labels. The new
+session's `Begin.resumed` says whether the state was restored; when `false`, a
+`Warning` with code 4002 says why and labels start fresh.
 
 **Dual-channel streaming (e.g. mic + system audio in a browser):**
 
@@ -231,6 +239,9 @@ const result = await client.sync.transcribe("./call.wav", {
   ],
 });
 ```
+
+**Supported languages** for `language_codes`: en, en_au, en_uk, es, de, fr, it, pt, tr, nl,
+sv, no, da, fi, hi, vi, ar, he, ja, ur, zh, ko, ca, gl, ru, ro, et, fa, yue, af, mr, zu, xh, nn.
 
 **Word timestamps** are opt-in. By default words carry `text` and `confidence` only —
 `start`/`end` are not calculated. `timestamps: true` computes accurate per-word
@@ -402,9 +413,9 @@ upload, the transcription and the LLM pass; the service caps audio at 120 s. `si
 
 ## LLM Gateway
 
-`client.llmGateway` targets the LLM Gateway host (`llm-gateway.assemblyai.com`, override with the
-`llmGatewayBaseUrl` client option). It exposes an OpenAI-compatible chat completions API and
-AssemblyAI's Speech Understanding endpoints.
+`client.llmGateway` targets the LLM Gateway host (`llmgw.us.assemblyai.com`; `llmgw.eu.assemblyai.com` for the EU data zone, set with the
+`llmGatewayBaseUrl` client option). It exposes an OpenAI-compatible chat completions API,
+AssemblyAI's Speech Understanding endpoints, and decisions.
 
 ```typescript
 const completion = await client.llmGateway.chatCompletions({
@@ -427,17 +438,45 @@ const result = await client.llmGateway.understanding({
 });
 ```
 
+Decisions answers `predicate`, `choice`, and `score` questions about an input (a string or a list
+of input items) in one request. Each answer carries its question's `name`; `probabilities[].value`
+is the choice value (string) for a choice question and the level index (number) for a score question.
+Only some models serve decisions, and `listModels()` does not show decisions-only models.
+
+```typescript
+const { answers } = await client.llmGateway.decisions({
+  model: "gpt-6-luna",
+  input: "Agent: Anything else? Caller: No, that fixed it, thanks!",
+  questions: [
+    {
+      type: "predicate",
+      name: "resolved",
+      instructions: "Was the issue resolved?",
+    },
+    {
+      type: "choice",
+      name: "sentiment",
+      instructions: "Caller sentiment at the end of the call",
+      choices: [
+        { value: "positive", description: "Satisfied" },
+        { value: "negative", description: "Unhappy" },
+      ],
+    },
+  ],
+});
+```
+
 Failures throw `LlmGatewayError` with `.status`, `.requestId`, and `.errors` (validation detail
 strings, when present).
 
 ## Text-to-Speech
 
-One text per HTTP request, or a WebSocket session for voice agents. Request fields use the API's names (`voice_id`, `sample_rate`, `encoding`, `container`); session parameters are camelCase (`voiceId`, `sampleRate`, `wordBoundaries`, `inactivityTimeout`, `token`). Host: `ttsBaseUrl` (`https://tts.us.assemblyai.com`; EU: `https://tts.eu.assemblyai.com`).
+One text per HTTP request, or a WebSocket session for voice agents. Request fields use the API's names (`voice_id`, `sample_rate`, `encoding`, `container`); session parameters are camelCase (`voiceId`, `sampleRate`, `wordBoundaries`, `inactivityTimeout`, `token`). Models: `assemblyai-tts-1-1` (25 languages, the default in all of them) and `assemblyai-tts-1` (6 languages), in `model_id` / `modelId` (`TextToSpeechModel`), best left out unless a model must be pinned; `language` is the English name (`TextToSpeechLanguage`), and both stay open strings the API checks. Without `voice_id` / `voiceId` the API uses the language's default voice. From plain JavaScript, a request's camelCase `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent` are sent as their snake_case fields with a warning (the snake_case value wins when both differ), and a session warns on the snake_case names it ignores. Host: `ttsBaseUrl` (`https://tts.us.assemblyai.com`; EU: `https://tts.eu.assemblyai.com`).
 
 ```typescript
 const { audio } = await client.tts.synthesize({
   text: "Hello.",
-  voice_id: "aai-jane",
+  voice_id: "aai-montgomery",
   container: "wav",
 });
 
@@ -448,7 +487,7 @@ const speech = await client.tts.stream({
 });
 for await (const chunk of speech) send(chunk); // chunk sizes vary; re-frame to 160 B for 20 ms
 
-const session = client.tts.session({ voiceId: "aai-jane" });
+const session = client.tts.session({ voiceId: "aai-montgomery" });
 await session.connect();
 for await (const chunk of session.speak("Hello.")) play(chunk);
 session.cancel(); // barge-in: ends the current audio() iteration at once

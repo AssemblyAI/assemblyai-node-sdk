@@ -1,8 +1,66 @@
 # Changelog
 
-## [4.42.1]
+## [4.45.1]
 
 - Fix `transcribeLive()` on the sync and dictation services leaving a web `ReadableStream` audio source open when the upload ends early (a rejected request, an abort, a timeout, or a chunk that is not bytes). The stream is now cancelled, matching how Node streams and other async iterables were already released
+
+## [4.45.0]
+
+- Change the default LLM Gateway host to the regional `https://llmgw.us.assemblyai.com` (was `https://llm-gateway.assemblyai.com`). For the EU data zone, set `llmGatewayBaseUrl` to `https://llmgw.eu.assemblyai.com`
+
+## [4.44.2]
+
+- Fix `client.streaming.transcriber()` ignoring the client's `streamingBaseUrl`: it connected to `streaming.assemblyai.com` even when a data zone was set. The transcriber now connects to the `streamingBaseUrl` host, unless `websocketBaseUrl` is given. `streamingBaseUrl` can be an `https://` or a `wss://` URL, for `createTemporaryToken()` as well
+
+## [4.44.1]
+
+- Add resumable speaker labels to streaming: `resumable` (sent as `resumable`) keeps a `speakerLabels` session's speaker state for 3 minutes after it ends, and `resumeId` (sent as `resume_id`) resumes it from an earlier session's `Begin.id` so the same speakers keep the same labels. `BeginEvent` gains `resumed`, present only for a session opened with `resumeId`; when `false`, a `Warning` with code 4002 says why
+
+## [4.44.0]
+
+- Add the Diarization API: `client.diarization.diarize({ audio, transcript?, config?, contentType? }, { timeout?, signal? })` posts audio, and optionally a transcript with word timings in ms, to `/v1/diarize` and returns `DiarizationResponse` (`words` and `utterances` with speaker labels, `segments`, `speakers`, `audio_duration_ms`, `session_id`, `request_time_ms`). A `SyncTranscriptResponse` can be passed as the transcript; without one only `segments` and `speakers` are filled. The audio content type is inferred from the file extension (`audio/wav`, `audio/mpeg`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/mp4`, `audio/webm`, raw `audio/pcm` with `config.sample_rate` and `channels`). Failures throw `DiarizationError` (`status`, `errorCode`, `retryAfter`). A request times out after 630 s unless `timeout` is set, and a transcript where no word has `start` and `end` throws before the upload. New client option `diarizationBaseUrl` (default `https://diarization.assemblyai.com`; `https://diarization.us.assemblyai.com` and `https://diarization.eu.assemblyai.com` for the data zones)
+
+## [4.43.8]
+
+- Fix the User-Agent on Deno: the SDK reported `runtime_env=Node/<version>` (Deno's Node compatibility version) because the Deno check tested `process.versions.bun`. On Deno it now reports `runtime_env=Deno/<version>`, or leaves `runtime_env` out when `navigator.userAgent` already names Deno, as on Node 21+
+
+## [4.43.7]
+
+- Add the Text-to-Speech model `assemblyai-tts-1-1`, which speaks 25 languages, to the known values of `model_id` and the session's `modelId` (new type `TextToSpeechModel`), and its 19 new languages to `TextToSpeechLanguage`: `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`, `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`, `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` and `afrikaans`. `assemblyai-tts-1-1` is the API's default model in every language, so `model_id` can be left out. Both fields still take any string, which the SDK sends as given; no runtime change
+- Fix the documented default voice: a Text-to-Speech request or session without a voice speaks with the default voice of its language (`aai-kyla` in English, also when `language` is left out), not `aai-jane` as the `voice_id` JSDoc and the README said. Docs only; no code change
+
+## [4.43.6]
+
+- Update the supported languages list for `SyncTranscriptionConfig.language_codes` to match the sync API. Docs only; no code change
+
+## [4.43.5]
+
+- Add optional `post_speech_ms` to `SyncTranscriptResponse`: on a live upload (`transcribeLive()`, `openLive()`), the milliseconds from the last audio byte the server received to the finished transcript. `request_time_ms` on a live upload includes the recording. `undefined` on `transcribe()` and from servers that predate the field
+
+## [4.43.4]
+
+- Add `assemblyai-stt-3-7-realtime` (note taking) and `assemblyai-stt-3-7-realtime-agent` (voice agents) to the streaming `speechModel` options (`StreamingSpeechModel`)
+- Add `"manual"` to the streaming `StreamingMode` type: the client ends each turn with `forceEndpoint()`. Only `assemblyai-stt-3-7-realtime-agent` supports it
+
+## [4.43.3]
+
+- `StreamingTranscriber` emits a `termination` event with the server's `Termination` message (`TerminationEvent`: `audio_duration_seconds`, `session_duration_seconds`), and `close()` resolves with it, or with `undefined` when it did not wait for the message or the message did not arrive before the timeout or the socket closed. `close()` now calls the `close` listener for a client-initiated close (code `1000`, reason `"Session ended"` or `"Closed by the client"`) before it clears the listeners; it is called once per session. Code that types `close()`'s result as `Promise<void>` must widen it to `Promise<TerminationEvent | undefined>`
+
+## [4.43.2]
+
+- `StreamingTranscriber.updateConfiguration()` takes `mode`, `max_turn_duration` and `continuous_partials`, which the streaming API accepts mid-stream, and takes each field by its camelCase connection-param name (`maxTurnSilence`, `keytermsPrompt`, ...) as well as its snake_case name, sending it as the snake_case field. The API ignored camelCase names before, so `updateConfiguration({ maxTurnSilence: 1500 })` from plain JavaScript changed nothing. When both names of a field are given with different values, the snake_case value is sent, with a warning. Unrecognized keys are still sent, with a warning. `format_turns` and `filter_profanity` are deprecated on `StreamingUpdateConfiguration` and warn when sent, since the API does not apply them mid-stream. New type `StreamingUpdateConfigurationParams`
+
+## [4.43.1]
+
+- `client.tts.synthesize()` and `client.tts.stream()` send the camelCase names `voiceId`, `modelId`, `sampleRate`, `bitRate` and `extendBiometricConsent`, which plain JavaScript can pass, as their snake_case request fields (`voice_id`, ...) and warn once. The API ignored them before, so such a request got the default voice, model or sample rate. These values now reach the API, so a value it refuses (a `sampleRate` outside the supported set, `bitRate` without the `mp3` encoding, `extendBiometricConsent` on a voice the account does not own) fails with the same `TextToSpeechError` as its snake_case spelling, where before the request used the default. When a request gives both names of a field with different values, the snake_case value is sent, with a warning once. A `TextToSpeechSession` warns once on the snake_case names it ignores (`voice_id`, `model_id`, `sample_rate`, `extend_biometric_consent`, `word_boundaries`, `inactivity_timeout`)
+
+## [4.43.0]
+
+- Add `client.llmGateway.decisions(request)` for the LLM Gateway's `/v1/decisions` endpoint: answers `predicate`, `choice`, and `score` questions about an input in one request. New types `DecisionRequest`, `DecisionQuestion`, `DecisionResponse`, `DecisionAnswer`, `DecisionProbability`, and `DecisionUsage`; untyped request fields are still sent by name
+
+## [4.42.1]
+
+- Add `"veterinary-v1"` to the streaming `StreamingDomain` type, so `domain: "veterinary-v1"` type checks on `StreamingTranscriber`. The streaming API already accepted it; only the SDK type rejected it
 
 ## [4.42.0]
 

@@ -399,6 +399,46 @@ describe("streaming", () => {
     await connect(rt, server);
   });
 
+  it("should include mode=manual in connection URL", async () => {
+    await cleanup();
+    WS.clean();
+
+    const wsUrl = `${websocketBaseUrl}?token=123&sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime-agent&mode=manual`;
+    server = new WS(wsUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speechModel: "assemblyai-stt-3-7-realtime-agent",
+      mode: "manual",
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+  });
+
+  it.each(["medical-v1", "veterinary-v1"] as const)(
+    "should include domain=%s in connection URL",
+    async (domain) => {
+      await cleanup();
+      WS.clean();
+
+      server = new WS(websocketBaseUrl);
+      rt = new StreamingTranscriber({
+        websocketBaseUrl,
+        token: "123",
+        sampleRate: 16_000,
+        speechModel: "universal-3-5-pro",
+        domain,
+      });
+      onOpen = jest.fn();
+      rt.on("open", onOpen);
+      await connect(rt, server);
+
+      expect(connectUrlParams(rt).get("domain")).toBe(domain);
+    },
+  );
+
   it("should include language_code in connection URL", async () => {
     await cleanup();
     WS.clean();
@@ -569,6 +609,40 @@ describe("streaming", () => {
       token: "123",
       sampleRate: 16_000,
       speechModel: "universal-3-6" as const,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+  });
+
+  it("should include assemblyai-stt-3-7-realtime speech model in connection URL", async () => {
+    await cleanup();
+    WS.clean();
+
+    const wsUrl = `${websocketBaseUrl}?token=123&sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime`;
+    server = new WS(wsUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speechModel: "assemblyai-stt-3-7-realtime" as const,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+  });
+
+  it("should include assemblyai-stt-3-7-realtime-agent speech model in connection URL", async () => {
+    await cleanup();
+    WS.clean();
+
+    const wsUrl = `${websocketBaseUrl}?token=123&sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime-agent`;
+    server = new WS(wsUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speechModel: "assemblyai-stt-3-7-realtime-agent" as const,
     });
     onOpen = jest.fn();
     rt.on("open", onOpen);
@@ -988,6 +1062,105 @@ describe("streaming", () => {
     expect(connectUrlParams(rt).has("acknowledge_silence")).toBe(false);
   });
 
+  it("should include resumable and resume_id in connection URL", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+      resumable: true,
+      resumeId: "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    const params = connectUrlParams(rt);
+    expect(params.get("resumable")).toBe("true");
+    expect(params.get("resume_id")).toBe(
+      "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+    );
+  });
+
+  it("should include resumable=false in connection URL when explicitly disabled", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+      resumable: false,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    expect(connectUrlParams(rt).get("resumable")).toBe("false");
+    expect(connectUrlParams(rt).has("resume_id")).toBe(false);
+  });
+
+  it("should omit resumable and resume_id from connection URL when unset", async () => {
+    await cleanup();
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "123",
+      sampleRate: 16_000,
+      speakerLabels: true,
+    });
+    onOpen = jest.fn();
+    rt.on("open", onOpen);
+    await connect(rt, server);
+
+    const params = connectUrlParams(rt);
+    expect(params.has("resumable")).toBe(false);
+    expect(params.has("resume_id")).toBe(false);
+  });
+
+  it.each([true, false, undefined])(
+    "should surface Begin resumed=%s from connect() and the open event",
+    async (resumed) => {
+      await cleanup();
+      WS.clean();
+
+      server = new WS(websocketBaseUrl);
+      rt = new StreamingTranscriber({
+        websocketBaseUrl,
+        token: "123",
+        sampleRate: 16_000,
+        speakerLabels: true,
+        resumeId: "9b1f3c2e-0d4a-4c5b-8e6f-7a8b9c0d1e2f",
+      });
+      onOpen = jest.fn();
+      rt.on("open", onOpen);
+
+      const beginMessage =
+        resumed === undefined
+          ? sessionBeginsMessage
+          : { ...sessionBeginsMessage, resumed };
+      const connectPromise = rt.connect();
+      await server.connected;
+      server.send(JSON.stringify(beginMessage));
+      const begin = await connectPromise;
+
+      expect(begin.resumed).toBe(resumed);
+      expect("resumed" in begin).toBe(resumed !== undefined);
+      expect(onOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "Begin", id: "123" }),
+      );
+      expect(onOpen.mock.calls[0][0].resumed).toBe(resumed);
+    },
+  );
+
   it("should parse and dispatch Silence event", async () => {
     const handler = jest.fn();
     const silencePromise = new Promise<{
@@ -1023,5 +1196,103 @@ describe("streaming", () => {
         acknowledge_silence: true,
       }),
     );
+  });
+
+  describe("updateConfiguration field names", () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    it("should send mode", async () => {
+      rt.updateConfiguration({ mode: "balanced" });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", mode: "balanced" }),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("should map camelCase names to their snake_case fields", async () => {
+      rt.updateConfiguration({
+        maxTurnSilence: 1500,
+        endOfTurnConfidenceThreshold: 0.5,
+        keytermsPrompt: ["AssemblyAI"],
+        agentContext: "How can I help?",
+        languageCodes: ["en"],
+        continuousPartials: true,
+        maxTurnDuration: 30000,
+      });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({
+          type: "UpdateConfiguration",
+          max_turn_silence: 1500,
+          end_of_turn_confidence_threshold: 0.5,
+          keyterms_prompt: ["AssemblyAI"],
+          agent_context: "How can I help?",
+          language_codes: ["en"],
+          continuous_partials: true,
+          max_turn_duration: 30000,
+        }),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("should map camelCase minTurnSilence and the deprecated minEndOfTurnSilenceWhenConfident", async () => {
+      rt.updateConfiguration({ minTurnSilence: 300 });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", min_turn_silence: 300 }),
+      );
+      rt.updateConfiguration({ minEndOfTurnSilenceWhenConfident: 200 });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", min_turn_silence: 200 }),
+      );
+    });
+
+    it("should send the snake_case value when both names differ", async () => {
+      rt.updateConfiguration({ maxTurnSilence: 1500, max_turn_silence: 900 });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", max_turn_silence: 900 }),
+      );
+      rt.updateConfiguration({ max_turn_silence: 900, maxTurnSilence: 1500 });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", max_turn_silence: 900 }),
+      );
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[0][0]).toContain("`max_turn_silence`");
+    });
+
+    it("should not warn when both names agree", async () => {
+      rt.updateConfiguration({ maxTurnSilence: 900, max_turn_silence: 900 });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", max_turn_silence: 900 }),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("should send unrecognized keys unchanged and warn", async () => {
+      const config = { max_turn_silence: 900, futureField: 1 };
+      rt.updateConfiguration(config);
+      await expect(server).toReceiveMessage(
+        JSON.stringify({
+          type: "UpdateConfiguration",
+          max_turn_silence: 900,
+          futureField: 1,
+        }),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("unrecognized futureField");
+    });
+
+    it("should warn that format_turns cannot change mid-stream", async () => {
+      rt.updateConfiguration({ formatTurns: true });
+      await expect(server).toReceiveMessage(
+        JSON.stringify({ type: "UpdateConfiguration", format_turns: true }),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain(
+        "format_turns cannot be changed mid-stream",
+      );
+    });
   });
 });

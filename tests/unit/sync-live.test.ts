@@ -194,6 +194,15 @@ describe("sync live upload", () => {
     expect(decode(parts[1].body)).toBe("RIFFwav");
   });
 
+  it("should return post_speech_ms when the server sends it", async () => {
+    fetchMock.doMockOnceIf(
+      requestMatches({ url: liveUrl, method: "POST" }),
+      JSON.stringify({ ...okResponse, post_speech_ms: 182.4 }),
+    );
+    const result = await assembly.sync.transcribeLive([bytes("RIFF")]);
+    expect(result.post_speech_ms).toBe(182.4);
+  });
+
   it("should accept a sync iterable", async () => {
     mockOk();
     await assembly.sync.transcribeLive([bytes("RIFF"), bytes("fake")]);

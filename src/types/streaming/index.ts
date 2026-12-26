@@ -152,6 +152,24 @@ export type StreamingTranscriberParams = {
    * actually changed — so expect "at most one per interval", not exactly one.
    */
   speakerLabelsRevisionIntervalMs?: number;
+  /**
+   * Keep this session's speaker state so a later session can resume it with
+   * `resumeId`. State is kept for 3 minutes after the session ends. Only
+   * used when `speakerLabels` is enabled; a session opened with `resumeId`
+   * is resumable too.
+   */
+  resumable?: boolean;
+  /**
+   * The `id` from the `Begin` event of an earlier session opened with
+   * `resumable` or `resumeId`, with the same API key (or a temporary token
+   * issued from it) and the same diarization settings. The same speakers keep
+   * the same labels. `Begin.resumed` says whether the state was restored;
+   * when `false`, a `Warning` (code 4002) says why and the session continues
+   * with fresh speaker labels. A chain can be resumed for at most 12 hours
+   * from its first session. Only used when `speakerLabels` is enabled; a
+   * value that isn't a session id refuses the connection.
+   */
+  resumeId?: string;
   voiceFocus?: VoiceFocusModel;
   voiceFocusThreshold?: number;
   continuousPartials?: boolean;
@@ -207,6 +225,7 @@ export type StreamingEvents =
   | "heartbeat"
   | "silence"
   | "vad"
+  | "termination"
   | "error";
 
 export type StreamingListeners = {
@@ -220,6 +239,7 @@ export type StreamingListeners = {
   heartbeat?: (event: HeartbeatEvent) => void;
   silence?: (event: SilenceEvent) => void;
   vad?: (event: VadFrame) => void;
+  termination?: (event: TerminationEvent) => void;
   error?: (error: Error) => void;
 };
 
@@ -232,11 +252,17 @@ export type StreamingSpeechModel =
   | "universal-3-5-pro"
   | "universal-3-6"
   | "universal-3-6-pro"
+  | "assemblyai-stt-3-7-realtime"
+  | "assemblyai-stt-3-7-realtime-agent"
   | "u3-pro";
 
-export type StreamingDomain = "medical-v1";
+export type StreamingDomain = "medical-v1" | "veterinary-v1";
 
-export type StreamingMode = "max_accuracy" | "min_latency" | "balanced";
+export type StreamingMode =
+  | "max_accuracy"
+  | "min_latency"
+  | "balanced"
+  | "manual";
 
 export type VoiceFocusModel = "near-field" | "far-field";
 
@@ -326,6 +352,11 @@ export type BeginEvent = {
   type: "Begin";
   id: string;
   expires_at: number;
+  /**
+   * Whether the speaker state of the session named by `resumeId` was
+   * restored. Present only for a session opened with `resumeId`.
+   */
+  resumed?: boolean;
 };
 
 export type SpeechStartedEvent = {
@@ -387,6 +418,8 @@ export type StreamingTerminateSession = {
 
 export type StreamingUpdateConfiguration = {
   type: "UpdateConfiguration";
+  /** Switch the latency/accuracy preset mid-stream. U3Pro only. */
+  mode?: StreamingMode;
   end_of_turn_confidence_threshold?: number;
   /**
    * @deprecated Use `min_turn_silence` instead. This parameter will be removed in a future release.
@@ -395,21 +428,57 @@ export type StreamingUpdateConfiguration = {
   min_turn_silence?: number;
   max_turn_silence?: number;
   vad_threshold?: number;
+  /**
+   * Maximum turn length in milliseconds (16 000–128 000) before the server
+   * ends the turn.
+   */
+  max_turn_duration?: number;
+  /**
+   * @deprecated The server does not apply `format_turns` mid-stream; set
+   * `formatTurns` when creating the transcriber.
+   */
   format_turns?: boolean;
   session_heartbeat?: boolean;
   acknowledge_silence?: boolean;
   keyterms_prompt?: string[];
   prompt?: string;
   agent_context?: string;
+  /**
+   * @deprecated The server does not apply `filter_profanity` mid-stream; set
+   * `filterProfanity` when creating the transcriber.
+   */
   filter_profanity?: boolean;
   interruption_delay?: number;
   turn_left_pad_ms?: number;
+  continuous_partials?: boolean;
   /**
    * Steer transcription toward a set of languages mid-stream. Pass an empty
    * array (`[]`) to clear steering and restore the model's default
    * multilingual code-switching. Universal-3.5 Pro Streaming only.
    */
   language_codes?: string[];
+};
+
+type SnakeToCamelCase<S extends string> =
+  S extends `${infer Head}_${infer Tail}`
+    ? `${Head}${Capitalize<SnakeToCamelCase<Tail>>}`
+    : S;
+
+/**
+ * The fields `StreamingTranscriber.updateConfiguration()` takes. Each field
+ * can be given by its snake_case wire name (`max_turn_silence`) or by the
+ * camelCase name the transcriber's connection params use (`maxTurnSilence`);
+ * both are sent as the snake_case field. When both names of a field are given
+ * with different values, the snake_case value is sent.
+ */
+export type StreamingUpdateConfigurationParams = Omit<
+  StreamingUpdateConfiguration,
+  "type"
+> & {
+  [K in Exclude<
+    keyof StreamingUpdateConfiguration,
+    "type"
+  > as SnakeToCamelCase<K>]?: StreamingUpdateConfiguration[K];
 };
 
 export type StreamingForceEndpoint = {
