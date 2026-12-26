@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.45.1]
+
+- Fix `transcribeLive()` on the sync and dictation services leaving a web `ReadableStream` audio source open when the upload ends early (a rejected request, an abort, a timeout, or a chunk that is not bytes). The stream is now cancelled, matching how Node streams and other async iterables were already released
+
 ## [4.45.0]
 
 - Change the default LLM Gateway host to the regional `https://llmgw.us.assemblyai.com` (was `https://llm-gateway.assemblyai.com`). For the EU data zone, set `llmGatewayBaseUrl` to `https://llmgw.eu.assemblyai.com`
