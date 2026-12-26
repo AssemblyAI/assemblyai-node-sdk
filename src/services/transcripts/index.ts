@@ -150,9 +150,11 @@ export class TranscriptService extends BaseService {
 
   /**
    * Retrieves a page of transcript listings.
-   * @param params - The parameters to filter the transcript list by, or the URL to retrieve the transcript list from.
+   * @param params - The parameters to filter the transcript list by, or the URL to retrieve the transcript list from. Omit or pass `null` to retrieve the first page.
    */
-  async list(params?: ListTranscriptParams | string): Promise<TranscriptList> {
+  async list(
+    params?: ListTranscriptParams | string | null,
+  ): Promise<TranscriptList> {
     let url = "/v2/transcript";
     if (typeof params === "string") {
       url = params;
