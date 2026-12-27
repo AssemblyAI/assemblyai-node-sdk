@@ -191,6 +191,16 @@ function warnCasingConflict(
  * timeout covers a server that goes silent instead.
  */
 const DEFAULT_TERMINATION_TIMEOUT_MS = 5000;
+/** Milliseconds between two WebSocket pings to the API. */
+const PING_INTERVAL_MS = 10_000;
+/** Pings sent since the API was last heard after which the connection is lost. */
+const MAX_UNANSWERED_PINGS = 2;
+/**
+ * A ping also follows this much audio. The one of the timer waits behind audio
+ * that was sent faster than a slow uplink takes it; the answers to these show
+ * that the audio gets through.
+ */
+const PING_AFTER_BYTES = 128 * 1024;
 const DEFAULT_MAX_CONNECTION_RETRIES = 2;
 const DEFAULT_CONNECTION_RETRY_DELAY_MS = 500;
 
@@ -284,6 +294,11 @@ export class StreamingTranscriber {
   private sessionError?: StreamingError;
   /** When a server that works in real time is through with what was sent. */
   private serverDoneAt = 0;
+  /** Pings sent since anything last arrived. */
+  private unansweredPings = 0;
+  private audioBytesSincePing = 0;
+  /** The timer that pings the API, from `Begin` until the session is over. */
+  private pinger?: ReturnType<typeof setInterval>;
 
   constructor(params: StreamingTranscriberParams) {
     this.params = {
@@ -409,7 +424,8 @@ export class StreamingTranscriber {
     // The error listener may have called close(), which reports the close.
     if (!this.closePending) return;
     this.closePending = false;
-    this.emit("close", code, reason);
+    clearInterval(this.pinger);
+    this.emit("close", code, reason || error?.message || "");
   }
 
   private connectionUrl(): URL {
@@ -774,6 +790,7 @@ export class StreamingTranscriber {
         if (timer) clearTimeout(timer);
         this.closePending = true;
         this.serverDoneAt = 0;
+        this.watchLink(this.socket!);
         resolve(begin);
       };
 
@@ -848,6 +865,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       };
 
       this.socket.onmessage = ({ data }: MessageEvent) => {
+        this.unansweredPings = 0;
         const message = JSON.parse(data.toString()) as StreamingEventMessage;
 
         if ("error" in message) {
@@ -932,6 +950,41 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         }
       };
     });
+  }
+
+  /**
+   * Pings the API and drops a connection on which nothing has arrived for two
+   * pings, an answer included: 20 to 30 seconds. A link that died without
+   * being closed (a lost network, a dropped NAT mapping, a hung proxy)
+   * reports nothing: audio would go on filling the socket's buffer, with no
+   * turn, no error and no `close`. The API answers pings also while it has
+   * nothing to send. The answer to a ping is read between two ticks of the
+   * timer, so an app that blocks the event loop does not lose its connection.
+   *
+   * Not where the runtime cannot ping (a browser, Cloudflare Workers).
+   */
+  private watchLink(socket: PolyfillWebSocket) {
+    if (!socket.ping || !socket.terminate || !socket.on) return;
+    this.unansweredPings = 0;
+    socket.on("pong", () => {
+      this.unansweredPings = 0;
+    });
+    this.pinger = setInterval(() => {
+      this.unansweredPings++;
+      if (this.unansweredPings > MAX_UNANSWERED_PINGS) {
+        const error = new StreamingError(
+          "Connection lost: no answer to WebSocket pings",
+        ) as StreamingError & { code?: number };
+        error.code = 1006;
+        this.sessionError = error;
+        socket.terminate?.(); // the close handler reports it
+      } else if (socket.readyState === socket.OPEN) {
+        socket.ping?.();
+      }
+    }, PING_INTERVAL_MS);
+    // The open socket keeps the process alive, not this timer, which is a
+    // plain number in some runtimes.
+    (this.pinger as { unref?: () => void }).unref?.();
   }
 
   /** Tear down a half-open socket from a failed connection attempt. */
@@ -1294,7 +1347,13 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     }
     this.socket.send(data);
     if (typeof data !== "string") {
-      this.noteAudioSent((data as ArrayBuffer).byteLength);
+      const { byteLength } = data as ArrayBuffer;
+      this.noteAudioSent(byteLength);
+      this.audioBytesSincePing += byteLength;
+      if (this.audioBytesSincePing >= PING_AFTER_BYTES) {
+        this.audioBytesSincePing = 0;
+        this.socket.ping?.();
+      }
     }
   }
 
