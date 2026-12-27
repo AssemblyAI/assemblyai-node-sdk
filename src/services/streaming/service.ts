@@ -1023,8 +1023,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   /**
    * Send PCM audio.
    *
-   * In single-channel mode, `audio` is forwarded directly to the WebSocket and
-   * `options` is ignored.
+   * In single-channel mode, `audio` is forwarded directly to the WebSocket,
+   * unless it is empty, and `options` is ignored.
    *
    * In dual-channel mode (when `channels` is configured), `options.channel` is
    * REQUIRED and must match one of the declared channel names. Per-channel PCM is
@@ -1034,6 +1034,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    */
   sendAudio(audio: AudioData, options?: SendAudioOptions) {
     if (!this.isDualChannel) {
+      // The API ends the session over an empty message.
+      if (audio.byteLength === 0) return;
       this.send(audio);
       return;
     }
