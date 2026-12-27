@@ -28,12 +28,14 @@ import {
 import type { VadDetector, VadFrame } from "../../types/streaming/dual-channel";
 import { EnergyVad } from "./energy-vad";
 import { attributeTurn, rollUpTurnChannel, VadTimeline } from "./label-mapper";
+import { SAMPLE_BYTES } from "../../utils/pcm";
 import {
   StreamingError,
   StreamingErrorMessages,
   StreamingErrorType,
 } from "../../utils/errors";
 import { StreamingErrorTypeCodes } from "../../utils/errors/streaming";
+import { startTimeout } from "../../utils/timeout";
 
 /**
  * Options for `sendAudio`. In dual-channel mode (when `channels` is configured
@@ -183,9 +185,10 @@ function warnCasingConflict(
 
 /**
  * How long `close()` waits for the server's `Termination` frame before giving
- * up. The socket is closed either way, so this only bounds the wait. A server
- * that drops the connection without replying resolves the wait immediately
- * through `onclose`; this timeout covers a server that goes silent instead.
+ * up, from when the server can be through with the audio. The socket is closed
+ * either way, so this only bounds the wait. A server that drops the connection
+ * without replying resolves the wait immediately through `onclose`; this
+ * timeout covers a server that goes silent instead.
  */
 const DEFAULT_TERMINATION_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_CONNECTION_RETRIES = 2;
@@ -276,6 +279,11 @@ export class StreamingTranscriber {
   // cumulative active-VAD RMS per channel. Allocated only when that method is
   // configured.
   private speakerHistory?: Map<string, Map<string, number>>;
+
+  /** Why this end gives the session up, until the `error` listener is told. */
+  private sessionError?: StreamingError;
+  /** When a server that works in real time is through with what was sent. */
+  private serverDoneAt = 0;
 
   constructor(params: StreamingTranscriberParams) {
     this.params = {
@@ -390,8 +398,15 @@ export class StreamingTranscriber {
     }
   }
 
-  /** Calls the `close` listener once per opened session. */
+  /**
+   * Calls the `close` listener once per opened session, after the `error`
+   * listener if this end gave the session up.
+   */
   private emitClose(code: number, reason: string): void {
+    const error = this.sessionError;
+    this.sessionError = undefined;
+    if (error) this.emit("error", error);
+    // The error listener may have called close(), which reports the close.
     if (!this.closePending) return;
     this.closePending = false;
     this.emit("close", code, reason);
@@ -758,6 +773,7 @@ export class StreamingTranscriber {
         settled = true;
         if (timer) clearTimeout(timer);
         this.closePending = true;
+        this.serverDoneAt = 0;
         resolve(begin);
       };
 
@@ -1236,9 +1252,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   /**
-   * Awaits the session-termination frame, bounded by `timeoutMs`. Resolves
-   * with the frame, or `undefined` when the timeout or a socket close comes
-   * first.
+   * Awaits the session-termination frame. Resolves with the frame, or
+   * `undefined` when a socket close or the timeout comes first.
+   *
+   * `timeoutMs` starts when the server can be through with the audio. It works
+   * off audio that was sent faster than real time at little more than real
+   * time, and can be silent for several seconds meanwhile.
    */
   private async waitForTermination(
     sessionTerminated: Promise<TerminationEvent | undefined>,
@@ -1248,12 +1267,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       return sessionTerminated;
     }
 
+    const waitMs = timeoutMs + Math.max(0, this.serverDoneAt - Date.now());
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         sessionTerminated,
         new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), timeoutMs);
+          timer = startTimeout(() => {
+            this.sessionError = new StreamingError(
+              `The last turns may be missing: the server did not end the session within ${Math.round(waitMs)}ms of close()`,
+            );
+            console.warn(this.sessionError.message);
+            resolve(undefined);
+          }, waitMs);
         }),
       ]);
     } finally {
@@ -1267,6 +1293,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       throw new Error("Socket is not open for communication");
     }
     this.socket.send(data);
+    if (typeof data !== "string") {
+      this.noteAudioSent((data as ArrayBuffer).byteLength);
+    }
+  }
+
+  /** Moves `serverDoneAt` on by audio that was just sent. */
+  private noteAudioSent(bytes: number) {
+    const { encoding = "pcm_s16le", sampleRate } = this.params;
+    const sampleBytes = SAMPLE_BYTES[encoding];
+    if (!sampleBytes || !sampleRate || !bytes) return;
+    this.serverDoneAt =
+      Math.max(this.serverDoneAt, Date.now()) +
+      (bytes / sampleBytes / sampleRate) * 1000;
   }
 
   /**
@@ -1275,7 +1314,10 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * frame before closing the socket. While waiting you still receive the final
    * transcript and the session information.
    * @param terminationTimeout - How long to wait for that frame, in
-   * milliseconds. `0` waits indefinitely. The socket closes either way.
+   * milliseconds. It starts when the server can be through with the audio,
+   * which is later than the call if audio was sent faster than real time. When
+   * it is over, the `error` listener is told that the last turns may be
+   * missing. `0` waits indefinitely. The socket closes either way.
    * @returns The `Termination` frame (`audio_duration_seconds`,
    * `session_duration_seconds`), or `undefined` when `close()` did not wait
    * for it or it did not arrive before the timeout or the socket closed.
