@@ -78,7 +78,8 @@ export type StreamingTranscriberParams = {
   token?: string;
   /**
    * Milliseconds to wait for the streaming handshake (socket open + server
-   * `Begin`) before treating the attempt as failed. Defaults to 1000.
+   * `Begin`) before treating the attempt as failed. `0` waits indefinitely.
+   * Defaults to 3000.
    */
   connectTimeout?: number;
   /**
