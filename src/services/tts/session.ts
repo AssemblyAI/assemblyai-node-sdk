@@ -701,7 +701,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
 
   /**
    * Calls the listener of `event`. A listener that throws is logged and the
-   * session goes on: an error in the app never fails the session.
+   * session goes on: an error in the app never fails the session. An `error`
+   * listener observes the session's error, so `close()` does not throw it
+   * again.
    */
   private emit<E extends TextToSpeechSessionEvents>(
     event: E,
@@ -712,6 +714,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           ...args: Parameters<NonNullable<TextToSpeechSessionListeners[E]>>
         ) => void)
       | undefined;
+    if (event === "error" && listener) this.errorRaised = true;
     try {
       listener?.(...args);
     } catch (error) {
@@ -1137,8 +1140,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * @param terminateTimeout - Milliseconds without a message from the API
    * after which the wait stops; `0` waits indefinitely. Defaults to the
    * session's `terminateTimeout`, else 35 000.
-   * @throws TextToSpeechError the session's error, when nothing else surfaced
-   * it; only the first call throws it.
+   * @throws TextToSpeechError the session's error, when nothing else reported
+   * it: not `connect()`, an `audio()` iteration, a send or the `error`
+   * listener. Only the first call throws it.
    */
   close(
     waitForTermination = true,

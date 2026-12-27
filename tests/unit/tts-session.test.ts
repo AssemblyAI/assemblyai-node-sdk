@@ -617,6 +617,42 @@ describe("tts session", () => {
     });
   });
 
+  it.each([
+    {
+      name: "an Error frame",
+      end: (socket: ServerSocket) =>
+        socket.send(errorFrame(3006, "inactivity_timeout", true)),
+      expected: { errorCode: "inactivity_timeout" },
+    },
+    {
+      name: "a dropped connection",
+      end: (socket: ServerSocket) =>
+        socket.close({ code: 1006, reason: "", wasClean: false }),
+      expected: { closeCode: 1006 },
+    },
+    {
+      name: "a frame the SDK cannot read",
+      end: (socket: ServerSocket) =>
+        socket.send(JSON.stringify({ type: "Audio", flush_id: 0 })),
+      expected: { message: expect.stringMatching(/^Unreadable frame/) },
+    },
+  ])(
+    "close() resolves after $name that the error listener received",
+    async ({ end, expected }) => {
+      const session = client.tts.session({ websocketBaseUrl });
+      const errors: TextToSpeechError[] = [];
+      session.on("audio", () => undefined);
+      session.on("error", (error) => errors.push(error));
+      await connect(session);
+      end(api.sockets[0]);
+      await tick();
+      expect(errors).toEqual([expect.objectContaining(expected)]);
+
+      await expect(session.close()).resolves.toBeUndefined();
+      expect(session.error).toBe(errors[0]);
+    },
+  );
+
   it("an audio listener receives the frames and pulling is refused", async () => {
     const session = client.tts.session({ websocketBaseUrl });
     const received: Uint8Array[] = [];
