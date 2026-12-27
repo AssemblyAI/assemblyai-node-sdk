@@ -1016,6 +1016,7 @@ const player = (async () => {
     play(chunk);
   }
 })();
+player.catch(() => {}); // generate() or `await player` below throws the error; unhandled here, it would end a Node process
 for await (const token of llmTokens()) {
   if (interrupted) break; // stops the LLM stream too
   session.generate(token); // joined as sent: include the spaces
