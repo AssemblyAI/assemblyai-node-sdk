@@ -243,6 +243,7 @@ export class DictationTranscriber extends BaseService {
         signal,
       } as RequestInit);
     } catch (error) {
+      body.release();
       // fetch reports a failed request body as an opaque "fetch failed";
       // surface what the producer actually threw.
       throw body.error ?? error;
