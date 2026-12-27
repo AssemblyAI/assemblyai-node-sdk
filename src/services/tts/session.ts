@@ -18,6 +18,7 @@ import {
 } from "../..";
 import { RETRYABLE_STATUSES, TextToSpeechError } from "../../utils/errors/tts";
 import { base64ToBytes } from "../../utils/base64";
+import { startTimeout } from "../../utils/timeout";
 
 const DEFAULT_WEBSOCKET_BASE_URL = "wss://tts.us.assemblyai.com/v1/ws";
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
@@ -512,7 +513,7 @@ export class TextToSpeechSession {
 
     return new Promise<TtsBeginEvent>((resolve, reject) => {
       let settled = false;
-      const timer = setTimeout(() => {
+      const timer = startTimeout(() => {
         settle(() => {
           this.error = new TextToSpeechError(
             `The session did not begin within ${timeoutMs}ms`,
@@ -1185,7 +1186,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
 
   /**
    * Resolves `true` when `ended` does, or `false` once the API has sent
-   * nothing for `idleMs` milliseconds; `0` waits indefinitely.
+   * nothing for `idleMs` milliseconds; `0` and `Infinity` wait indefinitely.
    */
   private drained(
     connection: PullQueue,
@@ -1193,15 +1194,15 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     idleMs: number,
   ): Promise<boolean> {
     const done = ended.then(() => true);
-    if (!(idleMs > 0)) return done;
+    if (!(idleMs > 0) || idleMs === Infinity) return done;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const idle = new Promise<boolean>((resolve) => {
       const check = () => {
         const quiet = Date.now() - connection.heardAt;
         if (quiet >= idleMs) resolve(false);
-        else timer = setTimeout(check, idleMs - quiet);
+        else timer = startTimeout(check, idleMs - quiet);
       };
-      timer = setTimeout(check, idleMs);
+      timer = startTimeout(check, idleMs);
     });
     return Promise.race([done, idle]).finally(() => clearTimeout(timer));
   }
