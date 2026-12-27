@@ -1,5 +1,5 @@
 import { conditions } from "#conditions";
-import { concatChunks } from "./live";
+import { asBytes, concatChunks } from "./live";
 
 /**
  * Whether `fetch` can send a stream while it is being produced. The server
@@ -29,6 +29,7 @@ export function canSendStreams(): boolean {
  * @param signal - The signal of the request. When it aborts, the wait for the
  * end of the stream is over, and `fetch` rejects with its reason.
  * @returns A promise that resolves to the bytes.
+ * @throws TypeError when a chunk is not bytes.
  */
 export async function readRequestBody(
   stream: ReadableStream<Uint8Array>,
@@ -43,7 +44,7 @@ export async function readRequestBody(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return concatChunks(chunks);
-      chunks.push(value);
+      chunks.push(asBytes(value));
     }
   } finally {
     signal?.removeEventListener("abort", stop);

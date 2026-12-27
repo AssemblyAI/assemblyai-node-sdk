@@ -107,6 +107,17 @@ describe("a request that sends a stream", () => {
       await expect(transcript).rejects.toThrow("aborted");
     });
 
+    it("rejects when a chunk of an uploaded stream is not bytes", async () => {
+      const text = new ReadableStream({
+        start(controller) {
+          controller.enqueue("RIFF");
+          controller.close();
+        },
+      });
+      await expect(client.files.upload(text)).rejects.toThrow(TypeError);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("rejects with the error of the audio source", async () => {
       const broken = new ReadableStream<Uint8Array>({
         pull: () => Promise.reject(new Error("microphone unplugged")),
