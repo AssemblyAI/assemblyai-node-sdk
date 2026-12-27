@@ -20,6 +20,22 @@ import {
 import { FileService } from "../files";
 import { getPath } from "../../utils/path";
 
+const defaultPollingInterval = 3_000;
+const earlyPoll = 2_000;
+
+/**
+ * The wait before the next status request when the caller set no interval: the
+ * default interval, with one request added within the first one. A short file is
+ * usually ready two seconds after its submit.
+ * @param elapsed - The time since the first status answer, in milliseconds.
+ * @returns The time to wait, in milliseconds.
+ */
+function defaultPollingDelay(elapsed: number): number {
+  if (elapsed < earlyPoll) return earlyPoll - elapsed;
+  if (elapsed < defaultPollingInterval) return defaultPollingInterval - elapsed;
+  return defaultPollingInterval;
+}
+
 export class TranscriptService extends BaseService {
   constructor(
     params: BaseServiceParams,
@@ -120,9 +136,9 @@ export class TranscriptService extends BaseService {
     transcriptId: string,
     options?: PollingOptions,
   ): Promise<Transcript> {
-    const pollingInterval = options?.pollingInterval ?? 3_000;
     const pollingTimeout = options?.pollingTimeout ?? -1;
     const startTime = Date.now();
+    let firstAnswerTime: number | undefined;
     // eslint-disable-next-line no-constant-condition
     while (true) {
       const transcript = await this.get(transcriptId);
@@ -134,7 +150,11 @@ export class TranscriptService extends BaseService {
       ) {
         throw new Error("Polling timeout");
       } else {
-        await new Promise((resolve) => setTimeout(resolve, pollingInterval));
+        firstAnswerTime ??= Date.now();
+        // Not below 0, also when the clock is set back meanwhile.
+        const elapsed = Math.max(0, Date.now() - firstAnswerTime);
+        const delay = options?.pollingInterval ?? defaultPollingDelay(elapsed);
+        await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
   }

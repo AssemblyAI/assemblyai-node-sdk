@@ -338,6 +338,46 @@ describe("transcript", () => {
     fetchMock.resetMocks();
   }, 5000);
 
+  describe("the times of the status requests", () => {
+    // In seconds, for a transcript that is ready after 12 seconds and an API
+    // that takes 0.1 seconds to answer.
+    const timesOf = async (options?: { pollingInterval?: number }) => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask"] });
+      const startTime = Date.now();
+      const times: number[] = [];
+      fetchMock.mockImplementation(async () => {
+        const elapsed = Date.now() - startTime;
+        times.push(elapsed / 1_000);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const status = elapsed < 12_000 ? "processing" : "completed";
+        return new Response(JSON.stringify({ id: transcriptId, status }));
+      });
+      try {
+        const transcript = assembly.transcripts.waitUntilReady(
+          transcriptId,
+          options,
+        );
+        await jest.advanceTimersByTimeAsync(30_000);
+        await expect(transcript).resolves.toMatchObject({
+          status: "completed",
+        });
+      } finally {
+        jest.useRealTimers();
+        fetchMock.resetMocks();
+      }
+      return times;
+    };
+
+    it("follow the pollingInterval the caller set", async () => {
+      const times = await timesOf({ pollingInterval: 3_000 });
+      expect(times).toEqual([0, 3.1, 6.2, 9.3, 12.4]);
+    });
+
+    it("are the same without one, with a request after 2 seconds added", async () => {
+      expect(await timesOf()).toEqual([0, 2.1, 3.1, 6.2, 9.3, 12.4]);
+    });
+  });
+
   it("create should fail to poll", async () => {
     fetchMock.mockResponse(JSON.stringify({ status: "queued" }));
     const promise = assembly.transcripts.create(
