@@ -225,13 +225,24 @@ describe("StreamingTranscriber dual-channel mixing and VAD", () => {
   });
 
   it("keeps the channel of the first words of a long turn", async () => {
+    // At 1 kHz, because 45 seconds of 16 kHz audio take long to mix.
+    await teardown(rt, server);
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "t",
+      sampleRate: 1_000,
+      speechModel: "u3-rt-pro",
+      channels: [{ name: "mic" }, { name: "system" }],
+    });
+    await connect(rt, server);
     const received: TurnEvent[] = [];
     rt.on("turn", (t) => received.push(t));
 
     // Speech on mic in the first second, and on system 40 seconds later.
     for (let second = 0; second < 45; second++) {
-      const mic = second === 0 ? loudPcm(16_000) : silentPcm(16_000);
-      const system = second === 40 ? loudPcm(16_000) : silentPcm(16_000);
+      const mic = second === 0 ? loudPcm(1_000) : silentPcm(1_000);
+      const system = second === 40 ? loudPcm(1_000) : silentPcm(1_000);
       rt.sendAudio(mic, { channel: "mic" });
       rt.sendAudio(system, { channel: "system" });
     }
@@ -252,7 +263,7 @@ describe("StreamingTranscriber dual-channel mixing and VAD", () => {
     server.send(JSON.stringify(turn));
 
     expect(received[0].words.map((w) => w.channel)).toEqual(["mic", "system"]);
-  }, 5_000);
+  });
 
   it("starts anew when the same transcriber connects again", async () => {
     // Speech on mic in the first session. The last 500 ms of it are not sent,
