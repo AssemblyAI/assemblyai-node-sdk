@@ -33,7 +33,10 @@ const MAX_GENERATE_CHARS = 2000;
 const DEFAULT_TEXT_MAX_BUFFER_CHARS = 8000;
 /** `readyState` of a WebSocket still opening, the same in every runtime. */
 const CONNECTING = 0;
-/** Audio frames queued for pulling before the oldest is dropped (~160 s). */
+/**
+ * Audio frames (~160 s) queued on a connection nobody reads before the oldest
+ * is dropped. A connection an `audio()` iteration has read keeps them all.
+ */
 const PULL_QUEUE_FRAMES = 2000;
 /** Closes after which a new session can succeed. */
 const RETRYABLE_CLOSE_CODES = new Set([1006, 1011, 1012, 3005, 3008, 3009]);
@@ -94,6 +97,12 @@ class PullQueue {
   private audioItems = 0;
   private waiter?: (item: PullItem) => void;
   dropped = false;
+  /**
+   * An `audio()` iteration has started on this connection, so its audio is
+   * wanted. A player reads at playback pace and falls minutes behind the API,
+   * which sends audio about ten times faster than it plays.
+   */
+  wasRead = false;
   /** A socket was opened for this connection. */
   hadSocket = false;
   /** The connection is over and its `closed` item is queued. */
@@ -139,7 +148,7 @@ class PullQueue {
       return;
     }
     if (item.kind === "audio") {
-      if (this.audioItems >= PULL_QUEUE_FRAMES) {
+      if (!this.wasRead && this.audioItems >= PULL_QUEUE_FRAMES) {
         // Drop the oldest audio, never a marker, so `audio()` always ends.
         const index = this.items.findIndex((queued) => queued.kind === "audio");
         this.items.splice(index, 1);
@@ -1004,8 +1013,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * first `generate()` and read while text is still being sent. Requests
    * are served in order, so read each one once, in order, one iteration at
    * a time. Audio is queued for pulling only while no `audio` listener is
-   * registered. The iteration rejects with a `TextToSpeechError` if the
-   * session fails before the request completes.
+   * registered. An iteration can read at playback pace: the audio that
+   * arrives meanwhile waits in memory, about 48 KB per second of 24 kHz
+   * `pcm_s16le`. Only while nothing has read the session's audio is the
+   * oldest dropped, with a warning, once about 160 seconds wait. The
+   * iteration rejects with a `TextToSpeechError` if the session fails before
+   * the request completes.
    * @throws Error if the session was never connected; and, without
    * `flushId`, once the session has ended with nothing queued for the text
    * being written, since it can no longer be flushed on that connection.
@@ -1047,6 +1060,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     connection: PullQueue,
     flushId: number,
   ): AsyncGenerator<Uint8Array, void, undefined> {
+    connection.wasRead = true;
     // After a reconnect the reader stays on its own connection, which drains
     // to its `closed` item, and leaves the new connection's readers alone.
     const current = this.queue === connection;

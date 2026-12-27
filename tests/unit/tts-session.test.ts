@@ -2055,6 +2055,26 @@ describe("tts session", () => {
       await session.close();
     });
 
+    it("keeps every frame for a player that reads slower than the API sends", async () => {
+      // Given a player still playing the first frame of request 0
+      const session = await twoRequests();
+      const player = session.audio(0);
+      server.send(audioFrame("0:first", 0));
+      expect((await player.next()).done).toBe(false);
+
+      // When the rest arrives, more than 2,000 frames
+      sendRequest(0, 2500);
+      sendRequest(1, 5);
+
+      // Then the player gets all of it, and so does the next one
+      expect(await chunks(player)).toEqual(
+        Array.from({ length: 2500 }, (_, i) => `0:${i}`),
+      );
+      expect(await chunks(session.audio(1))).toHaveLength(5);
+      expect(warn).not.toHaveBeenCalled();
+      await session.close();
+    });
+
     it("keeps a FlushDone at the front of a full queue, so its request's iteration still ends", async () => {
       // Given request 0's 3 frames and FlushDone, then 2,001 frames of
       // request 1: the FlushDone is the oldest item once request 0's audio
