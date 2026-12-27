@@ -254,6 +254,45 @@ describe("StreamingTranscriber dual-channel mixing and VAD", () => {
     expect(received[0].words.map((w) => w.channel)).toEqual(["mic", "system"]);
   }, 5_000);
 
+  it("starts anew when the same transcriber connects again", async () => {
+    // Speech on mic in the first session. The last 500 ms of it are not sent,
+    // because system has delivered less.
+    rt.sendAudio(loudPcm(16_000), { channel: "mic" });
+    rt.sendAudio(silentPcm(8_000), { channel: "system" });
+    await teardown(rt, server);
+
+    server = new WS(websocketBaseUrl);
+    await connect(rt, server);
+    const received: TurnEvent[] = [];
+    rt.on("turn", (t) => received.push(t));
+    rt.sendAudio(silentPcm(1_600), { channel: "mic" });
+    rt.sendAudio(loudPcm(1_600), { channel: "system" });
+    // Mixed from the audio of this session only: half of system's amplitude.
+    const first = new Int16Array((await server.nextMessage) as ArrayBuffer);
+    expect(Math.abs(first[0])).toBe(10_000);
+
+    const turn: TurnEvent = {
+      type: "Turn",
+      turn_order: 0,
+      turn_is_formatted: false,
+      end_of_turn: true,
+      transcript: "word",
+      end_of_turn_confidence: 1,
+      words: [
+        {
+          start: 20,
+          end: 80,
+          confidence: 1,
+          text: "word",
+          word_is_final: true,
+        },
+      ],
+    };
+    server.send(JSON.stringify(turn));
+
+    expect(received[0].words[0].channel).toBe("system");
+  });
+
   it("mixes per-channel PCM with /channelCount averaging", async () => {
     // 800 samples each (50ms floor): mic constant +10000, system constant
     // -10000. Average per sample = 0; mixed mono should be all zeros.
