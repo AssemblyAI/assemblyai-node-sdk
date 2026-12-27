@@ -73,7 +73,7 @@ module.exports = [
       replacePlugin,
       ts({ compilerOptions: { customConditions: ["node"] } }),
     ],
-    external: ["fs", "stream", "stream/web", "ws"],
+    external: ["events", "fs", "stream", "stream/web", "ws"],
     output: [
       {
         file: `./dist/node.mjs`,

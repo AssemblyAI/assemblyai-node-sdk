@@ -1,3 +1,4 @@
+import { conditions } from "#conditions";
 import { readFile } from "#fs";
 import { BaseService } from "../base";
 import { UploadedFile, FileUploadParams, FileUploadData } from "../..";
@@ -25,6 +26,10 @@ export class FileService extends BaseService {
         "Content-Type": "application/octet-stream",
       },
       duplex: "half",
+      // The API does not redirect uploads. With any other value, Node's fetch
+      // keeps a copy of the whole body for a redirect until the request ends.
+      // Cloudflare Workers refuse the value "error".
+      ...(conditions.node ? { redirect: "error" } : {}),
     } as RequestInit);
     return data.upload_url;
   }
