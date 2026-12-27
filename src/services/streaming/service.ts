@@ -1329,10 +1329,13 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         sessionTerminated,
         new Promise<undefined>((resolve) => {
           timer = startTimeout(() => {
-            this.sessionError = new StreamingError(
-              `The last turns may be missing: the server did not end the session within ${Math.round(waitMs)}ms of close()`,
-            );
-            console.warn(this.sessionError.message);
+            // Not when a second close() call has ended the session meanwhile.
+            if (this.closePending) {
+              this.sessionError = new StreamingError(
+                `The last turns may be missing: the server did not end the session within ${Math.round(waitMs)}ms of close()`,
+              );
+              console.warn(this.sessionError.message);
+            }
             resolve(undefined);
           }, waitMs);
         }),

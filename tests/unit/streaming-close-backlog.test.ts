@@ -128,6 +128,24 @@ describe("close() after audio sent faster than real time", () => {
     }
   });
 
+  it("does not report missing turns when a second close() ended the session", async () => {
+    const rt = await connected();
+    const first = rt.close().catch(() => undefined);
+    const second = rt.close();
+    server.send(JSON.stringify(termination));
+
+    await expect(second).resolves.toEqual(termination);
+    await secondsUntil(first);
+    expect(warn).not.toHaveBeenCalled();
+
+    // The instance can be used again, and its next session has no error.
+    jest.useRealTimers();
+    rt.on("error", ({ message }) => events.push(`error: ${message}`));
+    await rt.connect();
+    await rt.close(false);
+    expect(events).toEqual(["close: 1000 Session ended"]);
+  });
+
   it("lets the error listener call close()", async () => {
     const rt = await connected();
     let nested: Promise<unknown> | undefined;
