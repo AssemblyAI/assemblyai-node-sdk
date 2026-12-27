@@ -372,11 +372,29 @@ export class StreamingTranscriber {
     resolve?.(event);
   }
 
+  /**
+   * Calls the listener of `event`. A listener that throws is logged and the
+   * session goes on: an error in the app never fails the session.
+   */
+  private emit<E extends StreamingEvents>(
+    event: E,
+    ...args: Parameters<NonNullable<StreamingListeners[E]>>
+  ): void {
+    const listener = this.listeners[event] as
+      | ((...args: Parameters<NonNullable<StreamingListeners[E]>>) => void)
+      | undefined;
+    try {
+      listener?.(...args);
+    } catch (error) {
+      console.error(`StreamingTranscriber: the ${event} listener threw`, error);
+    }
+  }
+
   /** Calls the `close` listener once per opened session. */
   private emitClose(code: number, reason: string): void {
     if (!this.closePending) return;
     this.closePending = false;
-    this.listeners.close?.(code, reason);
+    this.emit("close", code, reason);
   }
 
   private connectionUrl(): URL {
@@ -810,7 +828,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           failAttempt(error as ConnectionAttemptError);
           return;
         }
-        this.listeners.error?.(error);
+        this.emit("error", error);
       };
 
       this.socket.onmessage = ({ data }: MessageEvent) => {
@@ -832,14 +850,14 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             failAttempt(attemptErr);
             return;
           }
-          this.listeners.error?.(err);
+          this.emit("error", err);
           return;
         }
 
         switch (message.type) {
           case "Begin": {
             succeed(message);
-            this.listeners.open?.(message);
+            this.emit("open", message);
             break;
           }
           case "Turn": {
@@ -859,19 +877,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
                   break;
               }
             }
-            this.listeners.turn?.(message);
+            this.emit("turn", message);
             break;
           }
           case "SpeechStarted": {
-            this.listeners.speechStarted?.(message);
+            this.emit("speechStarted", message);
             break;
           }
           case "LLMGatewayResponse": {
-            this.listeners.llmGatewayResponse?.(message);
+            this.emit("llmGatewayResponse", message);
             break;
           }
           case "SpeakerRevision": {
-            this.listeners.speakerRevision?.(message);
+            this.emit("speakerRevision", message);
             break;
           }
           case "Warning": {
@@ -879,19 +897,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             console.warn(
               `Streaming warning (code=${warning.warning_code}): ${warning.warning}`,
             );
-            this.listeners.warning?.(warning);
+            this.emit("warning", warning);
             break;
           }
           case "Heartbeat": {
-            this.listeners.heartbeat?.(message);
+            this.emit("heartbeat", message);
             break;
           }
           case "Silence": {
-            this.listeners.silence?.(message);
+            this.emit("silence", message);
             break;
           }
           case "Termination": {
-            this.listeners.termination?.(message);
+            this.emit("termination", message);
             this.resolveSessionTermination(message);
             break;
           }
@@ -987,7 +1005,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           rms: result.energy,
         };
         this.timeline!.pushFrame(frame);
-        this.listeners.vad?.(frame);
+        this.emit("vad", frame);
         vadIdx = 0;
       }
     }
@@ -1035,7 +1053,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       try {
         this.send(out.buffer);
       } catch (err) {
-        this.listeners.error?.(err as Error);
+        this.emit("error", err as Error);
         return;
       }
     }
