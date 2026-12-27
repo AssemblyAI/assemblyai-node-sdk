@@ -49,6 +49,21 @@ describe("attributeWord", () => {
     expect(ch).toBe("mic");
   });
 
+  it("counts the frames of a channel that is delivered later than the other", () => {
+    // 300 ms of the microphone arrive, and then the same 300 ms of the system.
+    const times = Array.from({ length: 15 }, (_, i) => (i + 1) * 20);
+    const t = buildTimeline([
+      ...times.map((ts) => frame(ts, "mic", true, 0.003)),
+      ...times.map((ts) => frame(ts, "system", true)),
+    ]);
+    const ch = attributeWord(
+      { start: 0, end: 200, confidence: 1, text: "hi", word_is_final: true },
+      t,
+      params,
+    );
+    expect(ch).toBe("system");
+  });
+
   it("returns 'system' when only system frames are active", () => {
     const t = buildTimeline([
       frame(10, "system", true),

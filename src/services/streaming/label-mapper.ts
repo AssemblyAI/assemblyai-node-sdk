@@ -7,7 +7,9 @@ export type LabelMapperParams = {
 };
 
 /**
- * Append-only ring buffer of VAD frames in stream-relative ms order.
+ * Append-only ring buffer of VAD frames. Each channel's frames are in
+ * stream-relative ms order; the channels are not in order with each other,
+ * since one can be delivered later than the other.
  * `pushFrame` is O(1) amortized; `framesInWindow` is O(n) over kept frames,
  * which is fine for the per-word lookups we do (a 30 s window at 50 frames/s
  * per channel × 2 channels = 3000 entries, scanned once per word).
@@ -39,8 +41,7 @@ export class VadTimeline {
     const out: VadFrame[] = [];
     for (let i = this.head; i < this.frames.length; i++) {
       const f = this.frames[i];
-      if (f.ts < startMs) continue;
-      if (f.ts > endMs) break;
+      if (f.ts < startMs || f.ts > endMs) continue;
       out.push(f);
     }
     return out;
