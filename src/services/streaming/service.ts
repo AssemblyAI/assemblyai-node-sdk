@@ -46,22 +46,35 @@ export type SendAudioOptions = {
 
 /**
  * View any `AudioData` (ArrayBuffer / ArrayBufferView / typed array) as a
- * little-endian Int16 sample sequence without copying. Callers must guarantee
- * the underlying byte length is even.
+ * little-endian Int16 sample sequence, without copying where possible.
+ * @param audio - One chunk of audio.
+ * @param odd - The first byte of a sample that the previous chunk ended in, if
+ * it did.
+ * @returns The whole samples, and the byte left over at the end, if any.
  */
-function toInt16View(audio: AudioData): Int16Array {
-  // AudioData is ArrayBufferLike per the public type, but in practice callers
-  // pass ArrayBuffer or a typed-array view. Handle both without copying.
-  if (audio instanceof Int16Array) return audio;
-  if (ArrayBuffer.isView(audio)) {
-    const view = audio as ArrayBufferView;
-    return new Int16Array(
-      view.buffer,
-      view.byteOffset,
-      Math.floor(view.byteLength / 2),
-    );
+function toInt16Samples(
+  audio: AudioData,
+  odd?: number,
+): { samples: Int16Array; odd?: number } {
+  let bytes = ArrayBuffer.isView(audio)
+    ? new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength)
+    : new Uint8Array(audio);
+  if (odd !== undefined) {
+    const joined = new Uint8Array(bytes.length + 1);
+    joined[0] = odd;
+    joined.set(bytes, 1);
+    bytes = joined;
+  } else if (bytes.byteOffset % 2 !== 0) {
+    // An Int16Array can only start at an even offset. A Buffer cut out of a
+    // larger one, such as a message received from another WebSocket, can start
+    // at any.
+    bytes = new Uint8Array(bytes);
   }
-  return new Int16Array(audio as ArrayBuffer);
+  const { length } = bytes;
+  return {
+    samples: new Int16Array(bytes.buffer, bytes.byteOffset, length >> 1),
+    odd: length % 2 === 1 ? bytes[length - 1] : undefined,
+  };
 }
 
 const defaultStreamingUrl = "wss://streaming.assemblyai.com/v3/ws";
@@ -263,6 +276,8 @@ export class StreamingTranscriber {
   private channelNames?: string[];
   private channelBuffers?: Map<string, number[]>;
   private channelSamplesReceived?: Map<string, number>;
+  /** The first byte of a sample cut in half by the end of a chunk. */
+  private channelOddByte = new Map<string, number | undefined>();
   private channelVadFloatBuffers?: Map<string, Float32Array>;
   private channelVadBufferIdx?: Map<string, number>;
   private channelVads?: Map<string, VadDetector>;
@@ -964,7 +979,11 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   private ingestChannelAudio(name: string, audio: AudioData) {
-    const samples = toInt16View(audio);
+    const { samples, odd } = toInt16Samples(
+      audio,
+      this.channelOddByte.get(name),
+    );
+    this.channelOddByte.set(name, odd);
     const buf = this.channelBuffers!.get(name)!;
     const vadBuf = this.channelVadFloatBuffers!.get(name)!;
     let vadIdx = this.channelVadBufferIdx!.get(name)!;
