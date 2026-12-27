@@ -6,50 +6,63 @@ export type LabelMapperParams = {
   dominanceRatio: number;
 };
 
+/** Index of the first frame at or after `ts`. `frames` are in time order. */
+function firstFrameFrom(frames: VadFrame[], ts: number): number {
+  let low = 0;
+  let high = frames.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (frames[middle].ts < ts) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /**
- * Append-only ring buffer of VAD frames. Each channel's frames are in
- * stream-relative ms order; the channels are not in order with each other,
- * since one can be delivered later than the other.
- * `pushFrame` is O(1) amortized; `framesInWindow` is O(n) over kept frames,
- * which is fine for the per-word lookups we do (a 30 s window at 50 frames/s
- * per channel × 2 channels = 3000 entries, scanned once per word).
+ * Append-only buffer of the last `windowMs` of VAD frames. Each channel's
+ * frames are in stream-relative ms order; the channels are not in order with
+ * each other, since one can be delivered later than the other, so the frames
+ * are kept per channel.
+ * `pushFrame` is O(1) amortized; `framesInWindow` finds the window by binary
+ * search, because every event of a turn looks up all of its words again.
  *
  * Runtime-agnostic — no DOM or Web Audio dependencies.
  */
 export class VadTimeline {
-  private frames: VadFrame[] = [];
-  private head = 0;
+  private readonly frames = new Map<string, VadFrame[]>();
+  private newest = -Infinity;
 
   constructor(private readonly windowMs: number) {}
 
   pushFrame(frame: VadFrame): void {
-    this.frames.push(frame);
-    const cutoff = frame.ts - this.windowMs;
-    while (
-      this.head < this.frames.length &&
-      this.frames[this.head].ts < cutoff
-    ) {
-      this.head++;
+    let frames = this.frames.get(frame.channel);
+    if (!frames) {
+      frames = [];
+      this.frames.set(frame.channel, frames);
     }
-    if (this.head > 1024 && this.head * 2 > this.frames.length) {
-      this.frames = this.frames.slice(this.head);
-      this.head = 0;
+    frames.push(frame);
+    this.newest = Math.max(this.newest, frame.ts);
+    // Drop old frames now and then, so that the lists stay bounded.
+    if (frames.length % 1024 === 0) {
+      frames.splice(0, firstFrameFrom(frames, this.newest - this.windowMs));
     }
   }
 
   framesInWindow(startMs: number, endMs: number): VadFrame[] {
+    const from = Math.max(startMs, this.newest - this.windowMs);
     const out: VadFrame[] = [];
-    for (let i = this.head; i < this.frames.length; i++) {
-      const f = this.frames[i];
-      if (f.ts < startMs || f.ts > endMs) continue;
-      out.push(f);
+    for (const frames of this.frames.values()) {
+      for (let i = firstFrameFrom(frames, from); i < frames.length; i++) {
+        if (frames[i].ts > endMs) break;
+        out.push(frames[i]);
+      }
     }
     return out;
   }
 
   clear(): void {
-    this.frames = [];
-    this.head = 0;
+    this.frames.clear();
+    this.newest = -Infinity;
   }
 }
 

@@ -224,6 +224,36 @@ describe("StreamingTranscriber dual-channel mixing and VAD", () => {
     expect(got.channel).toBe("mic");
   });
 
+  it("keeps the channel of the first words of a long turn", async () => {
+    const received: TurnEvent[] = [];
+    rt.on("turn", (t) => received.push(t));
+
+    // Speech on mic in the first second, and on system 40 seconds later.
+    for (let second = 0; second < 45; second++) {
+      const mic = second === 0 ? loudPcm(16_000) : silentPcm(16_000);
+      const system = second === 40 ? loudPcm(16_000) : silentPcm(16_000);
+      rt.sendAudio(mic, { channel: "mic" });
+      rt.sendAudio(system, { channel: "system" });
+    }
+
+    const word = { confidence: 1, text: "word", word_is_final: true };
+    const turn: TurnEvent = {
+      type: "Turn",
+      turn_order: 1,
+      turn_is_formatted: false,
+      end_of_turn: false,
+      transcript: "word word",
+      end_of_turn_confidence: 0.1,
+      words: [
+        { ...word, start: 200, end: 800 },
+        { ...word, start: 40_200, end: 40_800 },
+      ],
+    };
+    server.send(JSON.stringify(turn));
+
+    expect(received[0].words.map((w) => w.channel)).toEqual(["mic", "system"]);
+  }, 5_000);
+
   it("mixes per-channel PCM with /channelCount averaging", async () => {
     // 800 samples each (50ms floor): mic constant +10000, system constant
     // -10000. Average per sample = 0; mixed mono should be all zeros.

@@ -318,7 +318,7 @@ export class StreamingTranscriber {
       const att = params.channelAttribution ?? {};
       this.attributionParams = {
         dominanceRatio: att.dominanceRatio ?? 4,
-        timelineWindowMs: att.timelineWindowMs ?? 30_000,
+        timelineWindowMs: att.timelineWindowMs ?? 150_000,
         createVad: att.createVad ?? (() => new EnergyVad()),
         flushIntervalMs: att.flushIntervalMs ?? 50,
         resolveUnknownChannelsMethod:
