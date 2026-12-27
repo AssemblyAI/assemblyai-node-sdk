@@ -856,6 +856,21 @@ export type RedactedAudioStatus = "redacted_audio_ready";
 export type RedactPiiAudioQuality = "mp3" | "wav";
 
 /**
+ * Options for the audio created by redact_pii_audio.
+ */
+export type RedactPiiAudioOptions = {
+  /**
+   * Replace PII with silence instead of a beep.
+   */
+  override_audio_redaction_method?: "silence";
+  /**
+   * Also create the redacted audio file when no speech was detected.
+   * @defaultValue false
+   */
+  return_redacted_no_speech_audio?: boolean;
+};
+
+/**
  * @example
  * ```js
  * {
@@ -3084,6 +3099,10 @@ export type TranscriptOptionalParams = {
    */
   redact_pii_audio_quality?: RedactPiiAudioQuality;
   /**
+   * Options for the audio created by redact_pii_audio.
+   */
+  redact_pii_audio_options?: RedactPiiAudioOptions;
+  /**
    * The list of PII Redaction policies to enable. See {@link https://www.assemblyai.com/docs/models/pii-redaction | PII redaction } for more details.
    */
   redact_pii_policies?: PiiPolicy[];
@@ -3097,6 +3116,10 @@ export type TranscriptOptionalParams = {
    * @defaultValue "hash"
    */
   redact_pii_sub?: SubstitutionPolicy | null;
+  /**
+   * Your own terms to redact in addition to the PII policies: each key is a label, each value a list of exact terms. Requires `redact_pii` to be true. See {@link https://www.assemblyai.com/docs/pre-recorded-audio/redact-pii-from-transcripts#static-entity-redaction | Static entity redaction } for more details.
+   */
+  redact_static_entities?: Record<string, string[]>;
   /**
    * Enable {@link https://www.assemblyai.com/docs/models/sentiment-analysis | Sentiment Analysis }, can be true or false
    * @defaultValue false
