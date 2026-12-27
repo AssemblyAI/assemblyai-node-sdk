@@ -90,4 +90,33 @@ describe("files.upload with a path", () => {
     });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["the connection is cut", (request) => request.socket.destroy()],
+    ["the API refuses it", (_, response) => response.writeHead(401).end()],
+  ] as [string, http.RequestListener][])(
+    "closes the file when %s",
+    async (_name, listener) => {
+      onRequest = listener;
+      const open = jest.spyOn(fs, "createReadStream");
+      await expect(client.files.upload(bigFile)).rejects.toThrow();
+      const file = open.mock.results[0].value as fs.ReadStream;
+      expect(file.destroyed).toBe(true);
+    },
+  );
+
+  it("closes the file when there is no connection", async () => {
+    const open = jest.spyOn(fs, "createReadStream");
+    const unused = http.createServer().listen(0, "127.0.0.1");
+    await new Promise((resolve) => unused.once("listening", resolve));
+    const { port } = unused.address() as AddressInfo;
+    await new Promise((resolve) => unused.close(resolve));
+    const offline = new AssemblyAI({
+      apiKey: "key",
+      baseUrl: `http://127.0.0.1:${port}`,
+    });
+    await expect(offline.files.upload(bigFile)).rejects.toThrow("fetch failed");
+    const file = open.mock.results[0].value as fs.ReadStream;
+    expect(file.destroyed).toBe(true);
+  });
 });
