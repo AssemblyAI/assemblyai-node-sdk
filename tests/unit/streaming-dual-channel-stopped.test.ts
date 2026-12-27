@@ -134,6 +134,32 @@ describe("a dual-channel input that stops delivering", () => {
     expect(together).toBe(10 - alone);
   });
 
+  it("does not fall behind an input that pauses for less than 500 ms", async () => {
+    // 300 ms of every 2 s never come, as from a loopback device between sounds.
+    for (let i = 0; i < 15; i++) {
+      await speak(1.7, ["mic", "system"]);
+      await speak(0.3, ["mic"]);
+    }
+
+    // 30 s were spoken. Without the silence only 25.5 s would be through.
+    expect(received.length / SAMPLE_RATE).toBeGreaterThan(28.5);
+  });
+
+  it("is level again after both inputs hung in turn", async () => {
+    await speak(1, ["mic", "system"]);
+    await speak(3, ["mic"]);
+    await speak(1, ["mic", "system"]);
+    // The microphone hangs for 600 ms, and its audio arrives in one burst.
+    await speak(0.5, ["system"]);
+    rt.sendAudio(audio(0.1, 1000), { channel: "system" });
+    rt.sendAudio(audio(0.6, 1000), { channel: "mic" });
+    await wait(0.1);
+    await speak(1, ["mic", "system"]);
+
+    // 6.6 s of both, and in each the 0.5 s of silence it got for the other.
+    expect(received.length / SAMPLE_RATE).toBeGreaterThan(7);
+  });
+
   it("sends the rest of the longer channel on close", async () => {
     rt.sendAudio(audio(1, 1000), { channel: "mic" });
     rt.sendAudio(audio(0.5, 1000), { channel: "system" });

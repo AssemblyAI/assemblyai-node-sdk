@@ -250,6 +250,12 @@ const MIN_CHUNK_MS = 50;
  */
 const MAX_CHANNEL_DELAY_MS = 500;
 
+/**
+ * How long a channel must lack audio, in milliseconds, before the audio counts
+ * as lost. Longer than the chunks an input delivers.
+ */
+const LOST_AUDIO_AFTER_MS = 5000;
+
 type BufferLike =
   | string
   | Buffer
@@ -292,6 +298,8 @@ export class StreamingTranscriber {
   private stoppedChannels = new Set<string>();
   /** Milliseconds of silence mixed in for a channel, whose audio may be late. */
   private channelSilenceMs = new Map<string, number>();
+  /** Since when a channel lacks audio, and the least it lacked since then. */
+  private channelLack = new Map<string, { since: number; ms: number }>();
   private channelVadFloatBuffers?: Map<string, Float32Array>;
   private channelVadBufferIdx?: Map<string, number>;
   private channelVads?: Map<string, VadDetector>;
@@ -1046,6 +1054,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   private startFlushTimer() {
     this.channelOddByte.clear();
     this.stoppedChannels.clear();
+    this.channelLack.clear();
     for (const name of this.channelNames!) {
       this.channelDueAt.set(name, Date.now());
       this.channelSilenceMs.set(name, 0);
@@ -1074,6 +1083,11 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         (this.channelBuffers!.get(other)!.length -
           this.channelBuffers!.get(name)!.length) /
         samplesPerMs;
+      const now = Date.now();
+      // The other channel can be ahead of time, as a recording sent at once is.
+      const lackMs =
+        behindMs - Math.max(0, this.channelDueAt.get(other)! - now);
+      const lostMs = this.lostAudioMs(name, lackMs, now);
       if (behindMs <= 0) continue;
       const fill = (ms: number) =>
         this.addSilence(name, Math.round(ms * samplesPerMs));
@@ -1083,28 +1097,65 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       }
 
       const dueAt = this.channelDueAt.get(name)!;
-      const lateMs = Date.now() - dueAt;
+      const lateMs = now - dueAt;
       if (behindMs >= MAX_CHANNEL_DELAY_MS && lateMs >= MAX_CHANNEL_DELAY_MS) {
         this.stoppedChannels.add(name);
       }
       if (this.stoppedChannels.has(name)) {
         // Ahead of time by the allowed delay, so that the chunks of the other
         // channel do not wait.
-        const ms = Math.min(behindMs, lateMs + MAX_CHANNEL_DELAY_MS);
+        const ms = Math.min(
+          behindMs,
+          Math.max(0, lackMs + MAX_CHANNEL_DELAY_MS),
+        );
         fill(ms);
-        this.channelDueAt.set(name, dueAt + ms);
+        this.channelDueAt.set(
+          name,
+          Math.min(dueAt + ms, now + MAX_CHANNEL_DELAY_MS),
+        );
         this.channelSilenceMs.set(name, this.channelSilenceMs.get(name)! + ms);
         continue;
       }
+      if (lostMs > 0) {
+        fill(lostMs);
+        this.channelSilenceMs.set(
+          name,
+          this.channelSilenceMs.get(name)! + lostMs,
+        );
+        continue;
+      }
 
+      // The other channel's late audio puts this one behind. A channel that is
+      // late itself is behind too, but its own audio is still to come.
       const silenceMs = this.channelSilenceMs.get(other)!;
-      if (behindMs >= MAX_CHANNEL_DELAY_MS && silenceMs > 0) {
+      if (
+        behindMs - Math.max(0, lateMs) >= MAX_CHANNEL_DELAY_MS &&
+        silenceMs > 0
+      ) {
         const ms = Math.min(behindMs, silenceMs);
         fill(ms);
         this.channelDueAt.set(other, this.channelDueAt.get(other)! - ms);
         this.channelSilenceMs.set(other, silenceMs - ms);
       }
     }
+  }
+
+  /**
+   * The audio a channel lost in pauses that were each too short to count as a
+   * stop, and that together hold the other channel's audio back: the least it
+   * lacked for LOST_AUDIO_AFTER_MS.
+   */
+  private lostAudioMs(name: string, lackMs: number, now: number): number {
+    if (lackMs < MAX_CHANNEL_DELAY_MS) {
+      this.channelLack.delete(name);
+      return 0;
+    }
+    const lack = this.channelLack.get(name) ?? { since: now, ms: lackMs };
+    lack.ms = Math.min(lack.ms, lackMs);
+    this.channelLack.set(name, lack);
+    if (now - lack.since < LOST_AUDIO_AFTER_MS) return 0;
+    this.channelLack.delete(name);
+    return lack.ms;
   }
 
   private addSilence(name: string, samples: number) {
