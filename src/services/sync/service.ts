@@ -12,6 +12,7 @@ import {
 import { defaultSyncSpeechModel } from "../../types/sync";
 import { SyncTranscriptError } from "../../utils/errors/sync";
 import { getPath } from "../../utils/path";
+import { canSendStreams, readRequestBody } from "../../utils/requestStreams";
 import {
   basename,
   dataUrlToBytes,
@@ -222,7 +223,9 @@ export class SyncTranscriber extends BaseService {
     try {
       response = await this.fetchResponse(transcribeLiveEndpoint, {
         method: "POST",
-        body: body.stream,
+        body: canSendStreams()
+          ? body.stream
+          : await readRequestBody(body.stream, signal),
         headers: {
           [modelHeader]: config.model ?? defaultSyncSpeechModel,
           "Content-Type": `multipart/form-data; boundary=${boundary}`,

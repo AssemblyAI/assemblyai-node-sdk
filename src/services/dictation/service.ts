@@ -9,6 +9,7 @@ import {
 } from "../..";
 import { DictationError } from "../../utils/errors/dictation";
 import { getPath } from "../../utils/path";
+import { canSendStreams, readRequestBody } from "../../utils/requestStreams";
 import {
   basename,
   dataUrlToBytes,
@@ -233,7 +234,9 @@ export class DictationTranscriber extends BaseService {
     try {
       response = await this.fetchResponse(transcribeLiveEndpoint, {
         method: "POST",
-        body: body.stream,
+        body: canSendStreams()
+          ? body.stream
+          : await readRequestBody(body.stream, signal),
         headers: {
           "Content-Type": `multipart/form-data; boundary=${boundary}`,
         },

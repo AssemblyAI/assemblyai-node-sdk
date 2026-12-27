@@ -75,6 +75,9 @@ However, there are still incompatibilities between Node.js and the browser.
 - You can't pass local audio file paths to `client.files.upload`, `client.transcripts.transcribe`, and `client.transcripts.submit`. If you do, you'll get the following error: "Interacting with the file system is not supported in this environment.".
   If you want to transcribe audio files, you must use a public URL, a stream, or a buffer.
 
+- `client.sync` and `client.dictation` send audio while it is being recorded only in a browser whose `fetch` can send a stream, such as Chrome or Edge.
+  In Firefox, `transcribeLive()` and `openLive()` send the audio when it has ended, so the transcript takes longer to arrive.
+
 > [!WARNING]
 > The SDK is usable from the browser, but we strongly recommend you don't embed the AssemblyAI API key into your client apps.
 > If you embed the API key on the client, everyone can see it and use it for themselves.
