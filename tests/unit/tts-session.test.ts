@@ -2188,6 +2188,57 @@ describe("tts session", () => {
       await session.close();
     });
 
+    it.each([
+      { name: "waits for its next chunk", holdsChunk: false },
+      { name: "still holds a chunk", holdsChunk: true },
+    ])(
+      "the next reply is spoken in the tick of the cancel, while the old loop $name",
+      async ({ holdsChunk }) => {
+        // Given a reply being read, by a loop that waits or plays a chunk
+        api.answerFlush = false;
+        const session = client.tts.session({ websocketBaseUrl });
+        await connect(session);
+        session.generate("A reply the user talks over.");
+        const old = session.audio(session.flush());
+        server.send(audioFrame("old", 0));
+        expect(textOf(await old.next())).toBe("old");
+        const waiting = holdsChunk ? undefined : old.next();
+
+        // When the user barges in and the app answers at once
+        expect(session.cancel()).toBe(1);
+        const answer = collect(session.speak("The answer."));
+
+        // Then the old loop ends, and that leaves the answer's loop alone
+        expect((await (waiting ?? old.next())).done).toBe(true);
+        expect(() => session.speak("Two at once.")).toThrow(
+          /one audio\(\) iteration at a time/,
+        );
+
+        // Which gets the answer and nothing else
+        server.send(audioFrame("stale", 0));
+        server.send(cancelledFrame);
+        server.send(audioFrame("new", 2));
+        server.send(JSON.stringify({ type: "FlushDone", flush_id: 2 }));
+        expect((await answer).toString()).toBe("new");
+        await session.close();
+      },
+    );
+
+    it("a reply cancelled before it was read ends while the next one is read", async () => {
+      api.answerFlush = false;
+      const session = client.tts.session({ websocketBaseUrl });
+      await connect(session);
+      const unread = session.speak("Prepared, never played.");
+      session.cancel();
+      const answer = collect(session.speak("The answer."));
+      await tick();
+      expect((await collect(unread)).toString()).toBe("");
+      server.send(audioFrame("new", 2));
+      server.send(JSON.stringify({ type: "FlushDone", flush_id: 2 }));
+      expect((await answer).toString()).toBe("new");
+      await session.close();
+    });
+
     it("a reader yields no frame that reached it just before cancel()", async () => {
       // Given a reader of the text being written, waiting for its first frame
       const session = client.tts.session({ websocketBaseUrl });

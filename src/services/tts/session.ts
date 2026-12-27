@@ -364,7 +364,8 @@ export class TextToSpeechSession {
   private nextFlushId = 0;
   private cancelIds: number[] = [];
   private errorRaised = false;
-  private reading = false;
+  /** The running `audio()` iteration; a `cancel()` ends its turn at once. */
+  private reader?: object;
   private terminationResolve?: () => void;
   private abortConnect?: (error: TextToSpeechError) => void;
 
@@ -458,7 +459,7 @@ export class TextToSpeechSession {
     this.nextFlushId = 0;
     this.cancelIds = [];
     this.errorRaised = false;
-    this.reading = false;
+    this.reader = undefined;
     this.begin = undefined;
     this.termination = undefined;
     this.error = undefined;
@@ -736,7 +737,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * `audio()` iteration already running, so it still ends.
    */
   private enqueue(item: PullItem) {
-    if (this.listeners.audio && (item.kind === "audio" || !this.reading)) {
+    if (this.listeners.audio && (item.kind === "audio" || !this.reader)) {
       return;
     }
     this.queue.push(item);
@@ -893,7 +894,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         "audio goes to the registered audio listener; pull with audio() or speak() only without one",
       );
     }
-    if (this.reading) {
+    if (this.reader) {
       throw new Error(
         "one audio() iteration at a time: requests are served in order, so read them in order",
       );
@@ -944,16 +945,20 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * request ends at once, even one waiting for its next chunk. Audio of a
    * cancelled request that the API sent before it read the `Cancel` can
    * still arrive; neither an `audio()` iteration nor the `audio` listener
-   * receives it. A cancel the session refuses (after `close()`, or once the
-   * connection is lost) changes nothing: the iterations go on to their own end.
+   * receives it. The next reply can follow in the same tick, with `speak()`
+   * or `audio()`, also while the app still holds a chunk of the cancelled
+   * one. A cancel the session refuses (after `close()`, or once the connection
+   * is lost) changes nothing: the iterations go on to their own end.
    */
   cancel(): number {
     this.send({ type: "Cancel" });
     const cancelId = this.nextFlushId++;
     this.cancelIds.push(cancelId);
     this.queue.cancelledBefore = Math.max(this.queue.cancelledBefore, cancelId);
-    // A reader waiting for a frame reads a request this cancel retired (no
-    // reader's id is past the cancel's), so it ends now.
+    // The reader reads a request this cancel retired (no reader's id is past
+    // the cancel's), so it takes nothing more from the queue: it ends now if
+    // it waits for a frame, else when its app asks for the next chunk.
+    this.reader = undefined;
     this.queue.wake();
     return cancelId;
   }
@@ -1064,11 +1069,15 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     // After a reconnect the reader stays on its own connection, which drains
     // to its `closed` item, and leaves the new connection's readers alone.
     const current = this.queue === connection;
+    const reader = {};
     if (current) {
+      // Cancelled before its first read: it has nothing to read, so it need
+      // not wait for the iteration that runs now.
+      if (flushId <= connection.cancelledBefore) return;
       this.checkPullable();
       // Another iterator may have read past this request since audio().
       this.checkUnread(connection, flushId);
-      this.reading = true;
+      this.reader = reader;
     }
     try {
       for (;;) {
@@ -1107,7 +1116,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         }
       }
     } finally {
-      if (current && this.queue === connection) this.reading = false;
+      // Another iteration may have started since a cancel() or a reconnect.
+      if (this.reader === reader) this.reader = undefined;
     }
   }
 
