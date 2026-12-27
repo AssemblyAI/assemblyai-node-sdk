@@ -107,6 +107,15 @@ describe("WebSocket on Cloudflare Workers", () => {
     ]);
   });
 
+  it("reports nothing after removeAllListeners(), as when the SDK gives up a connect()", async () => {
+    const { socket, events } = open({ status: 101, webSocket: null });
+    socket.removeAllListeners?.();
+    socket.close();
+    await tick();
+    expect(socket.readyState).toBe(3);
+    expect(events).toEqual([]);
+  });
+
   it("close() while the socket opens gives the request up", async () => {
     const { socket, events } = open({ status: 101, webSocket: null });
     socket.close();

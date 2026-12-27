@@ -83,6 +83,11 @@ class WorkerdWebSocket implements PolyfillWebSocket {
     this.onclose?.({ code, reason } as CloseEvent);
   }
 
+  /** As in `ws`: the SDK gives the socket up, so it reports nothing more. */
+  removeAllListeners() {
+    this.onopen = this.onerror = this.onclose = this.onmessage = null;
+  }
+
   send(data: Parameters<PolyfillWebSocket["send"]>[0]) {
     if (!this.socket) throw new Error("WebSocket is not open");
     this.socket.send(data);
