@@ -339,16 +339,18 @@ describe("transcript", () => {
   }, 5000);
 
   describe("the times of the status requests", () => {
-    // In seconds, for a transcript that is ready after 12 seconds and an API
-    // that takes 0.1 seconds to answer.
-    const timesOf = async (options?: { pollingInterval?: number }) => {
+    // In seconds, for a transcript that is ready after 12 seconds.
+    const timesOf = async (
+      options?: { pollingInterval?: number },
+      answerTime = 100,
+    ) => {
       jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask"] });
       const startTime = Date.now();
       const times: number[] = [];
       fetchMock.mockImplementation(async () => {
         const elapsed = Date.now() - startTime;
         times.push(elapsed / 1_000);
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, answerTime));
         const status = elapsed < 12_000 ? "processing" : "completed";
         return new Response(JSON.stringify({ id: transcriptId, status }));
       });
@@ -374,8 +376,20 @@ describe("transcript", () => {
     });
 
     it("are the same without one, with a request after 2 seconds added", async () => {
-      expect(await timesOf()).toEqual([0, 2.1, 3.1, 6.2, 9.3, 12.4]);
+      expect(await timesOf()).toEqual([0, 2, 3.1, 6.2, 9.3, 12.4]);
     });
+
+    it.each([
+      [1_500, [0, 4.5, 9, 13.5], [0, 2, 4.5, 9, 13.5]],
+      [2_500, [0, 5.5, 11, 16.5], [0, 5.5, 11, 16.5]],
+    ])(
+      "keep their places when an answer takes %i ms",
+      async (answerTime, withInterval, without) => {
+        const interval = { pollingInterval: 3_000 };
+        expect(await timesOf(interval, answerTime)).toEqual(withInterval);
+        expect(await timesOf(undefined, answerTime)).toEqual(without);
+      },
+    );
   });
 
   describe("a status request without an answer", () => {
