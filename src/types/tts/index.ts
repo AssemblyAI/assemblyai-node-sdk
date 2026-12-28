@@ -35,7 +35,11 @@ export type TextToSpeechMp3BitRate = 32000 | 48000 | 64000 | 96000 | 128000;
 
 /**
  * The language, by its English name: `english` (the default), `spanish`,
- * `german`, `french`, `italian` or `portuguese`. Case-insensitive.
+ * `german`, `french`, `italian` or `portuguese`, which both models speak,
+ * and `japanese`, `vietnamese`, `chinese`, `swedish`, `dutch`, `russian`,
+ * `danish`, `hindi`, `arabic`, `norwegian`, `romanian`, `finnish`, `korean`,
+ * `urdu`, `catalan`, `hebrew`, `turkish`, `cantonese` or `afrikaans`, which
+ * only `assemblyai-tts-1-1` speaks. Case-insensitive.
  */
 export type TextToSpeechLanguage =
   | "english"
@@ -43,20 +47,61 @@ export type TextToSpeechLanguage =
   | "german"
   | "french"
   | "italian"
-  | "portuguese";
+  | "portuguese"
+  | "japanese"
+  | "vietnamese"
+  | "chinese"
+  | "swedish"
+  | "dutch"
+  | "russian"
+  | "danish"
+  | "hindi"
+  | "arabic"
+  | "norwegian"
+  | "romanian"
+  | "finnish"
+  | "korean"
+  | "urdu"
+  | "catalan"
+  | "hebrew"
+  | "turkish"
+  | "cantonese"
+  | "afrikaans";
+
+/**
+ * The models of the Text-to-Speech API. `assemblyai-tts-1-1` speaks all 25
+ * languages of `TextToSpeechLanguage` and is the default model of each.
+ * `assemblyai-tts-1` speaks the first six.
+ */
+export type TextToSpeechModel = "assemblyai-tts-1" | "assemblyai-tts-1-1";
 
 /** Options shared by an HTTP request and a session: the voice and the audio. */
 export type TextToSpeechVoiceOptions = {
   /**
    * The voice: a voice of the AssemblyAI voice library by its slug, such as
-   * `aai-jane` (the default), `aai-alba` or `aai-michael`; a voice's ID (a
-   * UUID); or the slug of one of the account's own cloned voices. The
-   * dashboard shows the value that names each voice.
+   * `aai-montgomery`, `aai-alba` or `aai-michael`; a voice's ID (a UUID); or
+   * the slug of one of the account's own cloned voices. The dashboard shows
+   * the value that names each voice. Defaults to the default voice of the
+   * language (English when `language` is left out), such as
+   * `aai-antonioluis` in Spanish, `aai-magdalena` in German, `aai-giada` in
+   * Italian, `aai-nelson` in Portuguese and `aai-donatien` in French. The
+   * defaults may change: name a voice to keep the same one.
    */
   voice_id?: string;
-  /** The model to run on, such as `assemblyai-tts-1`. Defaults to the region's default model. */
-  model_id?: string;
-  /** Defaults to the voice's own language (English for `aai-jane`). */
+  /**
+   * The model to run on: `assemblyai-tts-1-1` or `assemblyai-tts-1`.
+   * Defaults to the region's default model of the language,
+   * `assemblyai-tts-1-1` in every language. Leave it out unless you need a
+   * particular model, such as `assemblyai-tts-1` for one of the six
+   * languages it speaks. A library voice of a language only
+   * `assemblyai-tts-1-1` speaks works only on that model: with
+   * `assemblyai-tts-1` it is refused `voice_not_paired`.
+   */
+  model_id?: LiteralUnion<TextToSpeechModel, string>;
+  /**
+   * Defaults to the voice's own language (English for `aai-montgomery`). Each model
+   * speaks a voice in any of its languages, usually best in the voice's own.
+   */
   language?: LiteralUnion<TextToSpeechLanguage, string>;
   /** Output sample rate in Hz. Defaults to 24000. */
   sample_rate?: TextToSpeechSampleRate;
@@ -138,7 +183,7 @@ export type TextToSpeechResponseInfo = {
   requestId?: string;
   /** The region that served the request, such as `us-east-1`. */
   region?: string;
-  /** The model that spoke, such as `assemblyai-tts-1`. */
+  /** The model that spoke, such as `assemblyai-tts-1` or `assemblyai-tts-1-1`. */
   model?: string;
   /** The voice that spoke: the request's `voice_id`, or the default voice's slug. */
   voiceId?: string;
@@ -202,13 +247,23 @@ export type TextToSpeechTokenParams = {
 export type TextToSpeechSessionParams = {
   /** See `TextToSpeechVoiceOptions.voice_id`. */
   voiceId?: string;
-  modelId?: string;
+  /** See `TextToSpeechVoiceOptions.model_id`. */
+  modelId?: LiteralUnion<TextToSpeechModel, string>;
   language?: LiteralUnion<TextToSpeechLanguage, string>;
   /** Defaults to 24000. */
   sampleRate?: TextToSpeechSampleRate;
   /** `pcm_s16le` (default), `pcm_mulaw` or `pcm_alaw`. A session has no MP3 or container. */
   encoding?: LiteralUnion<Exclude<TextToSpeechEncoding, "mp3">, string>;
-  /** Whether the server sends `wordBoundaries` events. Off by default here. */
+  /**
+   * Whether the API sends each request's word timings, as `wordTimestamps`
+   * events. Off by default here. Sent as `word_timestamps`.
+   */
+  wordTimestamps?: boolean;
+  /**
+   * The earlier name of `wordTimestamps`, also sent as `word_timestamps`.
+   * When both are given with different values, the session throws.
+   * @deprecated Use `wordTimestamps`.
+   */
   wordBoundaries?: boolean;
   /**
    * Seconds (5 to 120, default 120) without a frame in either direction
@@ -256,8 +311,25 @@ export type TtsBeginEvent = {
   id: string;
   /** Unix time in seconds at which the session's maximum duration ends. */
   expires_at: number;
-  /** The session as created: effective parameters, `model`, `voice_id`, `limits` and more. */
-  configuration: Record<string, unknown>;
+  /**
+   * The session as created: effective parameters, `model`, `voice_id`,
+   * `limits` and more. The SDK fills in the word timings keys under both
+   * names, whichever names the API sent.
+   */
+  configuration: Record<string, unknown> & {
+    /**
+     * Whether the session sends word timings. `false` with
+     * `word_timestamps_requested: true` means the API could not supply them
+     * for this session.
+     */
+    word_timestamps?: boolean;
+    /** Whether the session asked for word timings. */
+    word_timestamps_requested?: boolean;
+    /** @deprecated Use `word_timestamps`, which has the same value. */
+    word_boundaries?: boolean;
+    /** @deprecated Use `word_timestamps_requested`, which has the same value. */
+    word_boundaries_requested?: boolean;
+  };
 };
 
 /** A piece of a request's audio. */
@@ -278,7 +350,14 @@ export type TtsFlushDoneEvent = {
 };
 
 export type TtsWord = {
-  /** One whitespace-delimited token of the request's text, verbatim. */
+  /**
+   * One unit of the request's text, verbatim, punctuation attached: a
+   * whitespace-delimited token, except in `japanese`, `chinese` and
+   * `cantonese`, where each Han, hiragana or katakana character is a unit of
+   * its own and a run of other letters or digits stays whole (`我用iPhone15`
+   * gives `我`, `用`, `iPhone15`). In every language the words joined give
+   * the text without its whitespace.
+   */
   word: string;
   /** Milliseconds on the session's whole audio timeline; subtract `audio_start_ms` for the request's. */
   start: number;
@@ -286,13 +365,26 @@ export type TtsWord = {
   confidence: number;
 };
 
-/** Word timings of a request, best effort, after its `FlushDone`. */
-export type TtsWordBoundariesEvent = {
-  type: "WordBoundaries";
+/**
+ * Word timings of a request, best effort, after its `FlushDone`. In
+ * Japanese, Chinese and Cantonese a long request often gets no timings:
+ * flush every sentence or two to keep them.
+ */
+export type TtsWordTimestampsEvent = {
+  type: "WordTimestamps";
   flush_id: number;
   /** Where the request's audio starts on the session's timeline. */
   audio_start_ms: number;
   words: TtsWord[];
+};
+
+/**
+ * The same word timings as `TtsWordTimestampsEvent`, under the earlier name
+ * that the `wordBoundaries` listener receives.
+ * @deprecated Use `TtsWordTimestampsEvent` and the `wordTimestamps` event.
+ */
+export type TtsWordBoundariesEvent = Omit<TtsWordTimestampsEvent, "type"> & {
+  type: "WordBoundaries";
 };
 
 /** The answer to a `Cancel`. */
@@ -329,6 +421,8 @@ export type TextToSpeechSessionEvents =
   | "begin"
   | "audio"
   | "flushDone"
+  | "wordTimestamps"
+  // Deprecated: the earlier name of `wordTimestamps`.
   | "wordBoundaries"
   | "cancelled"
   | "termination"
@@ -339,6 +433,8 @@ export type TextToSpeechSessionListeners = {
   begin?: (event: TtsBeginEvent) => void;
   audio?: (event: TtsAudioEvent) => void;
   flushDone?: (event: TtsFlushDoneEvent) => void;
+  wordTimestamps?: (event: TtsWordTimestampsEvent) => void;
+  /** @deprecated Use `wordTimestamps`, which receives the same events. */
   wordBoundaries?: (event: TtsWordBoundariesEvent) => void;
   cancelled?: (event: TtsCancelledEvent) => void;
   termination?: (event: TtsTerminationEvent) => void;
