@@ -1266,6 +1266,71 @@ describe("tts", () => {
     },
   );
 
+  it("createTemporaryToken rejects with the caller's reason when half a refusal has arrived", async () => {
+    // Given a refusal whose body errors once the request is aborted
+    const controller = new AbortController();
+    const reason = new Error("the user left");
+    fetchMock.mockImplementationOnce(
+      async () =>
+        ({
+          ok: false,
+          status: 503,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => {
+            controller.abort(reason);
+            throw reason;
+          },
+          text: () => Promise.reject(new TypeError("Body is unusable")),
+        }) as unknown as Response,
+    );
+
+    // When the caller aborts the call before the rest arrives
+    const call = client.tts.createTemporaryToken(
+      { expires_in_seconds: 60 },
+      { signal: controller.signal },
+    );
+
+    // Then it rejects with that reason, not with an error worth a retry
+    await expect(call).rejects.toBe(reason);
+  });
+
+  it.each([
+    [0, 0],
+    [Infinity, 0],
+    [2 ** 31, 1],
+  ])(
+    "createTemporaryToken with a timeout of %s waits until the caller's abort",
+    async (timeout, timers) => {
+      jest.useFakeTimers();
+      try {
+        // Given a token host that does not answer
+        mockNoAnswer();
+        const controller = new AbortController();
+        const reason = new Error("the user left");
+        let error: unknown;
+        const call = client.tts
+          .createTemporaryToken(
+            { expires_in_seconds: 60 },
+            { timeout, signal: controller.signal },
+          )
+          .catch((e) => (error = e));
+
+        // When an hour passes
+        await jest.advanceTimersByTimeAsync(3_600_000);
+
+        // Then the call still waits, and the signal still ends it
+        expect(error).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(timers);
+        controller.abort(reason);
+        await call;
+        expect(error).toBe(reason);
+        expect(jest.getTimerCount()).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it("createTemporaryToken calls leave no timer and no listener on a shared signal, however they end", async () => {
     jest.useFakeTimers();
     try {
