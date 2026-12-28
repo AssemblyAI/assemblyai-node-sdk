@@ -9,6 +9,7 @@ import {
   TextToSpeechSessionParams,
   TtsBeginEvent,
   TtsWordBoundariesEvent,
+  TtsWordTimestampsEvent,
 } from "../../src";
 import * as websocketPolyfill from "../../src/polyfills/websocket/default";
 import { conditions } from "#conditions";
@@ -58,8 +59,14 @@ class FakeApi {
   text = "";
   flushId = 0;
   answerFlush = true;
-  /** On, each spoken request's FlushDone is followed by its WordBoundaries. */
-  wordBoundaries = false;
+  /** On, each spoken request's FlushDone is followed by its word timings frame. */
+  wordTimings = false;
+  /**
+   * On, the API predates `word_timestamps` and names the word timings frame
+   * `WordBoundaries` whatever the client sent. Off, it names the frame after
+   * the setting the client sent, as the API does.
+   */
+  olderApi = false;
   /** Off, Cancel gets no Cancelled: the test plays the audio still in transit. */
   answerCancel = true;
   /** Off, Terminate gets no answer: the test plays the drain. */
@@ -160,8 +167,15 @@ class FakeApi {
         audio_duration_ms: 80,
       }),
     );
-    if (this.wordBoundaries) {
-      socket.send(JSON.stringify(wordBoundariesFrame(this.flushId, this.text)));
+    if (this.wordTimings) {
+      const query = new URL(socket.url).searchParams;
+      const type =
+        query.has("word_timestamps") && !this.olderApi
+          ? "WordTimestamps"
+          : "WordBoundaries";
+      socket.send(
+        JSON.stringify(wordTimingsFrame(this.flushId, this.text, type)),
+      );
     }
   }
 
@@ -170,10 +184,14 @@ class FakeApi {
   }
 }
 
-/** The WordBoundaries frame FakeApi sends for request `flushId` of `text`. */
-function wordBoundariesFrame(flushId: number, text: string) {
+/** The word timings frame FakeApi sends for request `flushId` of `text`. */
+function wordTimingsFrame<T extends "WordTimestamps" | "WordBoundaries">(
+  flushId: number,
+  text: string,
+  type: T,
+) {
   return {
-    type: "WordBoundaries",
+    type,
     flush_id: flushId,
     audio_start_ms: flushId * 1000,
     words: text
@@ -291,7 +309,7 @@ describe("tts session", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       voice_id: "aai-alba",
       sample_rate: "8000",
-      word_boundaries: "false",
+      word_timestamps: "false",
     });
 
     expect((await collect(session.speak("Hello there."))).toString()).toBe(
@@ -323,7 +341,7 @@ describe("tts session", () => {
       voice_id: "aai-jane",
       model_id: "assemblyai-tts-1-1",
       language: "korean",
-      word_boundaries: "false",
+      word_timestamps: "false",
     });
     await session.close();
   });
@@ -361,7 +379,7 @@ describe("tts session", () => {
         (session as unknown as { socket: { url: string } }).socket.url,
       );
       expect(Object.fromEntries(url.searchParams)).toEqual({
-        word_boundaries: "false",
+        word_timestamps: "false",
       });
       await session.close(false);
     } finally {
@@ -379,7 +397,7 @@ describe("tts session", () => {
         modelId: "assemblyai-tts-1",
         sampleRate: 8000,
         extendBiometricConsent: false,
-        wordBoundaries: true,
+        wordTimestamps: true,
         inactivityTimeout: 60,
       };
 
@@ -1170,23 +1188,24 @@ describe("tts session", () => {
     ]);
   });
 
-  it("the wordBoundaries listener receives each request's frame, the one close() flushes included", async () => {
-    // Given a session that asked for word boundaries
-    api.wordBoundaries = true;
+  it("the wordTimestamps listener receives each request's frame, the one close() flushes included", async () => {
+    // Given a session that asked for word timestamps
+    api.wordTimings = true;
     const session = client.tts.session({
       websocketBaseUrl,
-      wordBoundaries: true,
+      wordTimestamps: true,
     });
-    const received: TtsWordBoundariesEvent[] = [];
+    const received: TtsWordTimestampsEvent[] = [];
     const events: string[] = [];
-    session.on("wordBoundaries", (event) => {
+    session.on("wordTimestamps", (event) => {
       received.push(event);
-      events.push(`wordBoundaries ${event.flush_id}`);
+      events.push(`wordTimestamps ${event.flush_id}`);
     });
     session.on("termination", () => events.push("termination"));
     await connect(session);
     const url = new URL((await connection(1)).url);
-    expect(url.searchParams.get("word_boundaries")).toBe("true");
+    expect(url.searchParams.get("word_timestamps")).toBe("true");
+    expect(url.searchParams.has("word_boundaries")).toBe(false);
 
     // When it speaks one text, then closes with another not flushed
     await collect(session.speak("Hello there."));
@@ -1196,14 +1215,247 @@ describe("tts session", () => {
     // Then the listener receives both frames as the API sent them, before
     // Termination
     expect(received).toEqual([
-      wordBoundariesFrame(0, "Hello there."),
-      wordBoundariesFrame(1, "Goodbye now."),
+      wordTimingsFrame(0, "Hello there.", "WordTimestamps"),
+      wordTimingsFrame(1, "Goodbye now.", "WordTimestamps"),
     ]);
     expect(events).toEqual([
-      "wordBoundaries 0",
-      "wordBoundaries 1",
+      "wordTimestamps 0",
+      "wordTimestamps 1",
       "termination",
     ]);
+  });
+
+  describe("word timestamps under their earlier name, word boundaries", () => {
+    /** The session's query, once connected. */
+    async function queryOf(session: TextToSpeechSession) {
+      await connect(session);
+      const query = new URL((await connection(1)).url).searchParams;
+      await session.close(false);
+      return query;
+    }
+
+    it.each([
+      { params: {}, sent: "false" },
+      { params: { wordTimestamps: true }, sent: "true" },
+      { params: { wordTimestamps: false }, sent: "false" },
+      { params: { wordBoundaries: true }, sent: "true" },
+      { params: { wordBoundaries: false }, sent: "false" },
+      { params: { wordTimestamps: true, wordBoundaries: true }, sent: "true" },
+      {
+        params: { wordTimestamps: false, wordBoundaries: false },
+        sent: "false",
+      },
+    ])(
+      "a session with $params sends word_timestamps=$sent and never word_boundaries",
+      async ({ params, sent }) => {
+        // Given a session with the setting under either name, or neither
+        const session = client.tts.session({ websocketBaseUrl, ...params });
+
+        // When it connects
+        const query = await queryOf(session);
+
+        // Then the query carries the current name only
+        expect(query.get("word_timestamps")).toBe(sent);
+        expect(query.has("word_boundaries")).toBe(false);
+      },
+    );
+
+    it.each([
+      { wordTimestamps: true, wordBoundaries: false },
+      { wordTimestamps: false, wordBoundaries: true },
+    ])(
+      "wordTimestamps $wordTimestamps with wordBoundaries $wordBoundaries throws before connecting",
+      (params) => {
+        // Given the two names of the setting with different values
+        const message =
+          `wordTimestamps (${params.wordTimestamps}) and wordBoundaries ` +
+          `(${params.wordBoundaries}) disagree. wordBoundaries is the ` +
+          "deprecated name of wordTimestamps: pass wordTimestamps alone.";
+
+        // When a session is created with them, from a client or on its own
+        // Then it throws, and no connection is opened
+        expect(() =>
+          client.tts.session({ websocketBaseUrl, ...params }),
+        ).toThrow(new Error(message));
+        expect(
+          () =>
+            new TextToSpeechSession({
+              apiKey: defaultApiKey,
+              websocketBaseUrl,
+              ...params,
+            }),
+        ).toThrow(new Error(message));
+        expect(api.sockets).toHaveLength(0);
+      },
+    );
+
+    it("a wordBoundaries listener on a session with wordBoundaries: true receives each request's frame", async () => {
+      // Given a session written for the earlier names: the deprecated option
+      // and the deprecated event only
+      api.wordTimings = true;
+      const session = client.tts.session({
+        websocketBaseUrl,
+        wordBoundaries: true,
+      });
+      const received: TtsWordBoundariesEvent[] = [];
+      session.on("wordBoundaries", (event) => {
+        received.push(event);
+      });
+      await connect(session);
+
+      // When it speaks two texts, which the API answers with WordTimestamps
+      // frames, since the session sent word_timestamps
+      await collect(session.speak("Hello there."));
+      await collect(session.speak("Goodbye now."));
+      await session.close();
+
+      // Then the listener receives the same timings under the earlier type
+      expect(received).toEqual([
+        wordTimingsFrame(0, "Hello there.", "WordBoundaries"),
+        wordTimingsFrame(1, "Goodbye now.", "WordBoundaries"),
+      ]);
+    });
+
+    it("both listeners receive every frame, wordTimestamps first, each under its own type", async () => {
+      // Given a session with a listener under each name
+      api.wordTimings = true;
+      const session = client.tts.session({
+        websocketBaseUrl,
+        wordTimestamps: true,
+      });
+      const received: (TtsWordTimestampsEvent | TtsWordBoundariesEvent)[] = [];
+      session.on("wordTimestamps", (event) => received.push(event));
+      session.on("wordBoundaries", (event) => received.push(event));
+      await connect(session);
+
+      // When it speaks one text
+      await collect(session.speak("Hello there."));
+      await session.close();
+
+      // Then each listener receives the frame once, under its own type
+      expect(received).toEqual([
+        wordTimingsFrame(0, "Hello there.", "WordTimestamps"),
+        wordTimingsFrame(0, "Hello there.", "WordBoundaries"),
+      ]);
+    });
+
+    it("an API that predates word_timestamps still reaches the wordTimestamps listener and fills Begin's current keys", async () => {
+      // Given an API that sends WordBoundaries frames and the earlier Begin keys
+      api.wordTimings = true;
+      api.olderApi = true;
+      const session = client.tts.session({
+        websocketBaseUrl,
+        wordTimestamps: true,
+      });
+      const timestamps: TtsWordTimestampsEvent[] = [];
+      const boundaries: TtsWordBoundariesEvent[] = [];
+      session.on("wordTimestamps", (event) => timestamps.push(event));
+      session.on("wordBoundaries", (event) => boundaries.push(event));
+
+      // When the session connects and speaks one text
+      const begin = await connect(session, {
+        ...beginMessage,
+        configuration: {
+          ...beginMessage.configuration,
+          word_boundaries: true,
+          word_boundaries_requested: true,
+        },
+      });
+      await collect(session.speak("Hello there."));
+      await session.close();
+
+      // Then Begin's configuration has the current keys too
+      expect(begin.configuration).toMatchObject({
+        word_timestamps: true,
+        word_timestamps_requested: true,
+        word_boundaries: true,
+        word_boundaries_requested: true,
+      });
+      expect(session.begin?.configuration.word_timestamps).toBe(true);
+
+      // And the WordBoundaries frame reaches both listeners
+      expect(timestamps).toEqual([
+        wordTimingsFrame(0, "Hello there.", "WordTimestamps"),
+      ]);
+      expect(boundaries).toEqual([
+        wordTimingsFrame(0, "Hello there.", "WordBoundaries"),
+      ]);
+    });
+
+    it("Begin's word_timestamps keys are also given under their earlier names", async () => {
+      // Given an API that could not supply the word timings the session
+      // asked for
+      const session = client.tts.session({
+        websocketBaseUrl,
+        wordTimestamps: true,
+      });
+      const begins: TtsBeginEvent[] = [];
+      session.on("begin", (event) => begins.push(event));
+
+      // When the session connects
+      const begin = await connect(session, {
+        ...beginMessage,
+        configuration: {
+          ...beginMessage.configuration,
+          word_timestamps: false,
+          word_timestamps_requested: true,
+        },
+      });
+
+      // Then code reading the earlier keys reads the same values
+      expect(begin.configuration).toMatchObject({
+        word_timestamps: false,
+        word_timestamps_requested: true,
+        word_boundaries: false,
+        word_boundaries_requested: true,
+      });
+      expect(begins).toEqual([begin]);
+      expect(session.begin).toBe(begin);
+      await session.close(false);
+    });
+
+    it("a Begin without the word timings keys gets none", async () => {
+      // Given an API whose Begin names no word timings key
+      const session = client.tts.session({ websocketBaseUrl });
+
+      // When the session connects
+      const begin = await connect(session);
+
+      // Then the configuration is as the API sent it
+      expect(begin.configuration).toEqual(beginMessage.configuration);
+      await session.close(false);
+    });
+
+    it("warns once on the snake_case names of the setting, naming wordTimestamps", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        // Given both snake_case names, from plain JavaScript
+        const params = {
+          websocketBaseUrl,
+          word_timestamps: true,
+          word_boundaries: true,
+        } as TextToSpeechSessionParams;
+
+        // When a fresh copy of the SDK creates a session with them
+        await jest.isolateModulesAsync(async () => {
+          const { AssemblyAI: FreshAssemblyAI } = await import("../../src");
+          new FreshAssemblyAI({ apiKey: defaultApiKey }).tts.session(params);
+        });
+
+        // Then it warns once, pointing at the one camelCase name
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toBe(
+          "TextToSpeechSession: ignored word_timestamps, word_boundaries; " +
+            "session parameters are camelCase: wordTimestamps.",
+        );
+
+        // And a session connected with them leaves word timings off
+        const query = await queryOf(client.tts.session(params));
+        expect(query.get("word_timestamps")).toBe("false");
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 
   it.each([
@@ -1370,6 +1622,7 @@ describe("tts session", () => {
     const events = [
       "begin",
       "flushDone",
+      "wordTimestamps",
       "wordBoundaries",
       "cancelled",
       "termination",

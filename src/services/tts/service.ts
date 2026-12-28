@@ -422,7 +422,7 @@ export class TextToSpeechStream implements AsyncIterable<Uint8Array> {
  * @example
  * ```ts
  * const client = new AssemblyAI({ apiKey: "..." });
- * const { audio } = await client.tts.synthesize({ text: "Hello.", voice_id: "aai-jane", container: "wav" });
+ * const { audio } = await client.tts.synthesize({ text: "Hello.", voice_id: "aai-montgomery", container: "wav" });
  * writeFileSync("hello.wav", audio);
  * ```
  */

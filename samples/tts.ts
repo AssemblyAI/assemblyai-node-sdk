@@ -12,7 +12,7 @@ async function main() {
   // One request, the whole audio
   const response = await client.tts.synthesize({
     text: "Hello from AssemblyAI.",
-    voice_id: "aai-jane",
+    voice_id: "aai-montgomery",
     container: "wav",
   })
   writeFileSync("hello.wav", response.audio)

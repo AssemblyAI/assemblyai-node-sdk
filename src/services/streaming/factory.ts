@@ -11,15 +11,31 @@ export class StreamingTranscriberFactory extends BaseService {
   private baseServiceParams: BaseServiceParams;
 
   constructor(params: BaseServiceParams) {
-    super(params);
-    this.baseServiceParams = params;
+    const serviceParams = {
+      ...params,
+      // Token requests need an HTTP URL; `transcriber()` derives the WebSocket one.
+      baseUrl: params.baseUrl?.replace(/^ws/i, "http").replace(/\/+$/, ""),
+    };
+    super(serviceParams);
+    this.baseServiceParams = serviceParams;
   }
 
+  /**
+   * Creates a streaming transcriber; nothing connects until `connect()`.
+   *
+   * The client's API key is used when `params` has neither `token` nor
+   * `apiKey`; the host follows the client's `streamingBaseUrl` unless
+   * `websocketBaseUrl` is given.
+   */
   transcriber(params: StreamingTranscriberParams): StreamingTranscriber {
     const serviceParams = { ...params };
 
     if (!serviceParams.token && !serviceParams.apiKey) {
       serviceParams.apiKey = this.baseServiceParams.apiKey;
+    }
+    if (!serviceParams.websocketBaseUrl && this.baseServiceParams.baseUrl) {
+      serviceParams.websocketBaseUrl =
+        this.baseServiceParams.baseUrl.replace(/^http/i, "ws") + "/v3/ws";
     }
 
     return new StreamingTranscriber(serviceParams);
