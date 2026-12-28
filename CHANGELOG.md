@@ -2,7 +2,7 @@
 
 ## [4.45.2]
 
-- Fix `client.diarization.diarize()` hanging when aborted while reading a web `ReadableStream`. It now rejects with the abort reason and releases the reader before any upload starts.
+- Fix `client.diarization.diarize()` hanging when aborted while reading a web `ReadableStream` or a stalled Node.js `Readable` stream. It now rejects with the abort reason and releases the reader, or destroys the Node.js stream, before any upload starts.
 
 ## [4.45.1]
 

@@ -138,6 +138,27 @@ describe("diarization", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("aborts a stalled Node.js Readable stream immediately", async () => {
+    const audio = new Readable({
+      read() {
+        // Never push, so the stream stalls until abort destroys it.
+      },
+    });
+    const destroy = jest.spyOn(audio, "destroy");
+    const controller = new AbortController();
+    const reason = new Error("job cancelled");
+    const request = assembly.diarization.diarize(
+      { audio },
+      { signal: controller.signal },
+    );
+    controller.abort(reason);
+
+    await expect(request).rejects.toBe(reason);
+    expect(destroy).toHaveBeenCalledWith(reason);
+    expect(audio.destroyed).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("releases the reader and removes the abort listener on read failure", async () => {
     const failure = new Error("source failed");
     const audio = new ReadableStream<Uint8Array>({

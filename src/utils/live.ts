@@ -169,7 +169,8 @@ export type LiveChunkSource =
 /**
  * Yields the pieces of any accepted live input, coerced to bytes.
  * @param input - The caller's stream or iterable of audio chunks.
- * @param signal - Cancels pending web stream reads while buffering audio.
+ * @param signal - Cancels pending web stream reads and stalled Node.js
+ * streams while buffering audio.
  * @returns An async generator over the chunks, in order.
  * @throws TypeError when a produced chunk is not bytes.
  */
@@ -198,8 +199,20 @@ export async function* liveChunks(
       reader.releaseLock();
     }
   } else {
-    for await (const chunk of input as AsyncIterable<unknown>) {
-      yield asBytes(chunk);
+    const stop = () =>
+      (input as { destroy?: (reason?: unknown) => void }).destroy?.(
+        signal?.reason,
+      );
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+    try {
+      for await (const chunk of input as AsyncIterable<unknown>) {
+        signal?.throwIfAborted();
+        yield asBytes(chunk);
+      }
+      signal?.throwIfAborted();
+    } finally {
+      signal?.removeEventListener("abort", stop);
     }
   }
 }
