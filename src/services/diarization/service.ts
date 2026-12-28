@@ -129,19 +129,30 @@ export class DiarizationService extends BaseService {
       multipartClosing(boundary),
     ]);
 
-    const response = await this.fetchResponse(diarizeEndpoint, {
-      method: "POST",
-      body,
-      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
-      signal: deadlineSignal(
-        options.timeout ?? defaultTimeoutMs,
-        options.signal,
-      ),
-    });
-    if (response.status !== 200) {
-      throw await errorFromResponse(response, DiarizationError, "diarization");
+    const deadline = deadlineSignal(
+      options.timeout ?? defaultTimeoutMs,
+      options.signal,
+    );
+    try {
+      const response = await this.fetchResponse(diarizeEndpoint, {
+        method: "POST",
+        body,
+        headers: {
+          "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        },
+        signal: deadline.signal,
+      });
+      if (response.status !== 200) {
+        throw await errorFromResponse(
+          response,
+          DiarizationError,
+          "diarization",
+        );
+      }
+      return (await response.json()) as DiarizationResponse;
+    } finally {
+      deadline.release();
     }
-    return (await response.json()) as DiarizationResponse;
   }
 }
 
