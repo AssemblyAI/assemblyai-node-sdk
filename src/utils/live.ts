@@ -169,26 +169,50 @@ export type LiveChunkSource =
 /**
  * Yields the pieces of any accepted live input, coerced to bytes.
  * @param input - The caller's stream or iterable of audio chunks.
+ * @param signal - Cancels pending web stream reads and stalled Node.js
+ * streams while buffering audio.
  * @returns An async generator over the chunks, in order.
  * @throws TypeError when a produced chunk is not bytes.
  */
 export async function* liveChunks(
   input: LiveChunkSource,
+  signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   if (isWebReadableStream(input)) {
     const reader = input.getReader();
+    const cancel = () => {
+      // Cancellation settles pending reads immediately, even if the source's
+      // cleanup never finishes. Preserve the caller's reason if cleanup fails.
+      void reader.cancel(signal?.reason).catch(() => {});
+    };
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener("abort", cancel, { once: true });
     try {
       for (;;) {
         const { done, value } = await reader.read();
+        signal?.throwIfAborted();
         if (done) return;
         yield asBytes(value);
       }
     } finally {
+      signal?.removeEventListener("abort", cancel);
       reader.releaseLock();
     }
   } else {
-    for await (const chunk of input as AsyncIterable<unknown>) {
-      yield asBytes(chunk);
+    const stop = () =>
+      (input as { destroy?: (reason?: unknown) => void }).destroy?.(
+        signal?.reason,
+      );
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+    try {
+      for await (const chunk of input as AsyncIterable<unknown>) {
+        signal?.throwIfAborted();
+        yield asBytes(chunk);
+      }
+      signal?.throwIfAborted();
+    } finally {
+      signal?.removeEventListener("abort", stop);
     }
   }
 }
