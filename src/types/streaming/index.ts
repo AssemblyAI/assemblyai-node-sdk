@@ -107,6 +107,10 @@ export type StreamingTranscriberParams = {
   minTurnSilence?: number;
   maxTurnSilence?: number;
   vadThreshold?: number;
+  /**
+   * Maximum duration of a turn, in milliseconds (16 000–128 000), before the server ends it.
+   */
+  maxTurnDuration?: number;
   formatTurns?: boolean;
   sessionHeartbeat?: boolean;
   /**
