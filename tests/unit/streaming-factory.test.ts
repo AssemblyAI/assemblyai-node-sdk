@@ -55,21 +55,27 @@ describe("streaming temporary token", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it("forwards an external signal when no timeout is set", async () => {
-    const controller = new AbortController();
-    fetchMock.doMockOnceIf(
-      tokenRequest,
-      JSON.stringify({ token: "tmp-token" }),
-    );
+  it.each([undefined, 0, Infinity])(
+    "forwards an external signal without scheduling a disabled timeout %s",
+    async (timeout) => {
+      jest.useFakeTimers();
+      const schedule = jest.spyOn(globalThis, "setTimeout");
+      const controller = new AbortController();
+      fetchMock.doMockOnceIf(
+        tokenRequest,
+        JSON.stringify({ token: "tmp-token" }),
+      );
 
-    const token = await createClient().streaming.createTemporaryToken(
-      tokenParams,
-      { signal: controller.signal },
-    );
+      const token = await createClient().streaming.createTemporaryToken(
+        tokenParams,
+        { timeout, signal: controller.signal },
+      );
 
-    expect(token).toBe("tmp-token");
-    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
-  });
+      expect(token).toBe("tmp-token");
+      expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
+      expect(schedule).not.toHaveBeenCalled();
+    },
+  );
 
   it("aborts with TimeoutError when the request deadline expires", async () => {
     jest.useFakeTimers();
@@ -87,7 +93,48 @@ describe("streaming temporary token", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it.each([undefined, 5_000])(
+  it.each([2_147_483_647, 2_147_483_672, 4_294_967_319])(
+    "waits for the whole finite timeout %s without timer overflow",
+    async (timeout) => {
+      jest.useFakeTimers();
+      mockPendingRequest();
+      const request = createClient().streaming.createTemporaryToken(
+        tokenParams,
+        { timeout },
+      );
+      const rejection = expect(request).rejects.toMatchObject({
+        name: "TimeoutError",
+      });
+      const signal = fetchMock.mock.calls[0][1]?.signal;
+
+      await jest.advanceTimersByTimeAsync(timeout - 1);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await rejection;
+      expect(jest.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("clears a rearmed long deadline when the caller aborts", async () => {
+    jest.useFakeTimers();
+    mockPendingRequest();
+    const controller = new AbortController();
+    const abortReason = new Error("caller-stop-after-rearm");
+    const request = createClient().streaming.createTemporaryToken(tokenParams, {
+      timeout: 2_147_483_672,
+      signal: controller.signal,
+    });
+    const rejection = expect(request).rejects.toBe(abortReason);
+
+    await jest.advanceTimersByTimeAsync(2_147_483_647);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    expect(jest.getTimerCount()).toBe(1);
+    controller.abort(abortReason);
+    await rejection;
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it.each([undefined, 0, Infinity, 5_000])(
     "preserves an external abort reason with timeout %s",
     async (timeout) => {
       jest.useFakeTimers();
@@ -109,7 +156,7 @@ describe("streaming temporary token", () => {
     },
   );
 
-  it.each([undefined, 5_000])(
+  it.each([undefined, 0, Infinity, 5_000])(
     "rejects an already-aborted signal with timeout %s",
     async (timeout) => {
       jest.useFakeTimers();

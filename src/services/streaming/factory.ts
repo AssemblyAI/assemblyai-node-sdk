@@ -9,21 +9,29 @@ import { StreamingTranscriber } from "./service";
 import { BaseService } from "../base";
 
 function requestDeadline(timeoutMs?: number, external?: AbortSignal) {
-  if (timeoutMs === undefined) {
+  if (!timeoutMs || timeoutMs === Infinity) {
     return { signal: external, release: () => {} };
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(
-    () =>
-      controller.abort(
-        new DOMException(
-          `Request timed out after ${timeoutMs} ms`,
-          "TimeoutError",
-        ),
-      ),
-    timeoutMs,
-  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let remaining = timeoutMs;
+  const schedule = () => {
+    // Longer delays overflow to 1 ms in Node. Keep the requested duration.
+    const delay = Math.min(remaining, 2_147_483_647);
+    timer = setTimeout(() => {
+      remaining -= delay;
+      if (remaining > 0) schedule();
+      else
+        controller.abort(
+          new DOMException(
+            `Request timed out after ${timeoutMs} ms`,
+            "TimeoutError",
+          ),
+        );
+    }, delay);
+  };
+  schedule();
   const forwardAbort = () => controller.abort(external?.reason);
 
   if (external?.aborted) forwardAbort();
@@ -42,15 +50,31 @@ export class StreamingTranscriberFactory extends BaseService {
   private baseServiceParams: BaseServiceParams;
 
   constructor(params: BaseServiceParams) {
-    super(params);
-    this.baseServiceParams = params;
+    const serviceParams = {
+      ...params,
+      // Token requests need an HTTP URL; `transcriber()` derives the WebSocket one.
+      baseUrl: params.baseUrl?.replace(/^ws/i, "http").replace(/\/+$/, ""),
+    };
+    super(serviceParams);
+    this.baseServiceParams = serviceParams;
   }
 
+  /**
+   * Creates a streaming transcriber; nothing connects until `connect()`.
+   *
+   * The client's API key is used when `params` has neither `token` nor
+   * `apiKey`; the host follows the client's `streamingBaseUrl` unless
+   * `websocketBaseUrl` is given.
+   */
   transcriber(params: StreamingTranscriberParams): StreamingTranscriber {
     const serviceParams = { ...params };
 
     if (!serviceParams.token && !serviceParams.apiKey) {
       serviceParams.apiKey = this.baseServiceParams.apiKey;
+    }
+    if (!serviceParams.websocketBaseUrl && this.baseServiceParams.baseUrl) {
+      serviceParams.websocketBaseUrl =
+        this.baseServiceParams.baseUrl.replace(/^http/i, "ws") + "/v3/ws";
     }
 
     return new StreamingTranscriber(serviceParams);

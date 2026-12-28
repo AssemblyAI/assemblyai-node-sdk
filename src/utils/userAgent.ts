@@ -21,7 +21,17 @@ const defaultUserAgent: UserAgent = {
   sdk: { name: "JavaScript", version: "__SDK_VERSION__" },
 };
 
-if (typeof process !== "undefined") {
+declare const Deno:
+  | {
+      version: {
+        deno: string;
+      };
+    }
+  | undefined;
+
+const isDeno = typeof Deno !== "undefined";
+
+if (typeof process !== "undefined" && !isDeno) {
   if (process.versions.node && defaultUserAgentString.indexOf("Node") === -1) {
     defaultUserAgent.runtime_env = {
       name: "Node",
@@ -36,16 +46,6 @@ if (typeof process !== "undefined") {
   }
 }
 
-declare const Deno:
-  | {
-      version: {
-        deno: string;
-      };
-    }
-  | undefined;
-
-if (typeof Deno !== "undefined") {
-  if (process.versions.bun && defaultUserAgentString.indexOf("Deno") === -1) {
-    defaultUserAgent.runtime_env = { name: "Deno", version: Deno.version.deno };
-  }
+if (isDeno && defaultUserAgentString.indexOf("Deno") === -1) {
+  defaultUserAgent.runtime_env = { name: "Deno", version: Deno.version.deno };
 }
