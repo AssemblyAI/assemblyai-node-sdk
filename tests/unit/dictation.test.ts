@@ -446,6 +446,43 @@ describe("dictation config", () => {
     });
   });
 
+  it("should serialise a custom llm request", async () => {
+    mockOk();
+    const llm = {
+      messages: [
+        { role: "system", content: "Rewrite as a formal email." },
+        { role: "user", content: "{{turn}}" },
+      ],
+      model: "claude-sonnet-5",
+      max_tokens: 1024,
+      temperature: 0.2,
+      response_format: { type: "text" },
+      reasoning_effort: "low",
+    };
+    await assembly.dictation.transcribeLive(chunks(bytes("RIFF")), { llm });
+    expect(await configPart()).toEqual({ llm });
+  });
+
+  it("should serialise a saved llm prompt with replacements", async () => {
+    mockOk();
+    const llm = {
+      aai_prompt: "my-app-cleanup",
+      prompt_replacements: { tone: "formal" },
+    };
+    await assembly.dictation.transcribeLive(chunks(bytes("RIFF")), { llm });
+    expect(await configPart()).toEqual({ llm });
+  });
+
+  it("should reject llm and llm_instruction together before any request", async () => {
+    await expect(
+      assembly.dictation.transcribeLive(chunks(bytes("RIFF")), {
+        llm_instruction: "Clean this up.",
+        llm: { messages: [{ role: "user", content: "{{turn}}" }] },
+      }),
+    ).rejects.toThrow("set either llm_instruction or llm, not both");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("should leave rewrite_mode out when it is unset", async () => {
     mockOk();
     await assembly.dictation.transcribeLive(chunks(bytes("RIFF")), {

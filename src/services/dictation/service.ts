@@ -391,6 +391,9 @@ function buildConfigJson(config: DictationConfig): Record<string, unknown> {
       `llm_instruction exceeds ${maxLlmInstructionLength} characters (got ${config.llm_instruction.length})`,
     );
   }
+  if (config.llm_instruction !== undefined && config.llm !== undefined) {
+    throw new Error("set either llm_instruction or llm, not both");
+  }
 
   const json: Record<string, unknown> = {};
   if (config.sample_rate !== undefined)
@@ -403,6 +406,7 @@ function buildConfigJson(config: DictationConfig): Record<string, unknown> {
   if (keytermsPrompt) json["keyterms_prompt"] = keytermsPrompt;
   if (config.llm_instruction !== undefined)
     json["llm_instruction"] = config.llm_instruction;
+  if (config.llm !== undefined) json["llm"] = config.llm;
   if (config.rewrite_mode !== undefined)
     json["rewrite_mode"] = config.rewrite_mode;
 

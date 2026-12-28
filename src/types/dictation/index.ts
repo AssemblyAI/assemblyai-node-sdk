@@ -29,16 +29,42 @@ export type DictationAudioInput =
 export type DictationRewriteMode = "fast" | "smart";
 
 /**
+ * One message in a custom dictation LLM request.
+ */
+export type DictationLLMMessage = {
+  role: string;
+  content: string;
+};
+
+/**
+ * A custom LLM Gateway request for the dictation rewrite pass. Use either
+ * `messages` or `prompt` with `{{turn}}`, or a saved prompt via `aai_prompt`
+ * and `prompt_replacements`.
+ */
+export type DictationLLMConfig = {
+  messages?: DictationLLMMessage[];
+  prompt?: string;
+  model?: string;
+  max_tokens?: number;
+  temperature?: number;
+  response_format?: Record<string, unknown>;
+  reasoning_effort?: string;
+  aai_prompt?: string;
+  prompt_replacements?: Record<string, string>;
+};
+
+/**
  * Options for a dictation request.
  *
  * `language_codes`, `stt_prompt` and `keyterms_prompt` shape the transcript;
- * `llm_instruction` asks the server to run a follow-up LLM pass over it, and
- * the rewrite comes back as `DictationResponse.llm_response`. `sample_rate`
- * and `channels` are needed only for raw PCM audio — a WAV container carries
- * them in its own header.
+ * `llm_instruction` or `llm` asks the server to run a follow-up LLM pass over
+ * it, and the rewrite comes back as `DictationResponse.llm_response`.
+ * `sample_rate` and `channels` are needed only for raw PCM audio — a WAV
+ * container carries them in its own header.
  *
  * These are the only fields sent: the dictation API accepts this exact set,
- * so there is no `model`, `prompt`, `timestamps` or `conversation_context`.
+ * so there is no `model`, `prompt`, `timestamps` or `conversation_context`
+ * outside `llm`.
  */
 export type DictationConfig = {
   /**
@@ -82,6 +108,11 @@ export type DictationConfig = {
    * characters; longer instructions are rejected.
    */
   llm_instruction?: string;
+  /**
+   * A custom LLM Gateway request for the rewrite pass. Mutually exclusive
+   * with `llm_instruction`.
+   */
+  llm?: DictationLLMConfig;
   /**
    * The model tier that runs the rewrite: `"fast"` or `"smart"`. `"smart"`
    * follows detailed formatting instructions more reliably at higher
