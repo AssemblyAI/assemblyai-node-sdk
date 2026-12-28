@@ -239,6 +239,23 @@ export type TextToSpeechTokenParams = {
   max_session_duration_seconds?: number;
 };
 
+/** Per-request options of `createTemporaryToken()`. */
+export type TextToSpeechTokenRequestOptions = {
+  /** The token host to use instead of the one of the client's zone. */
+  tokenBaseUrl?: string;
+  /**
+   * Milliseconds until the request is aborted with a `DOMException` named
+   * `TimeoutError`, 30 000 by default.
+   */
+  timeout?: number;
+  /**
+   * An external abort signal, combined with the timeout. Aborting it rejects
+   * the request with the signal's reason. One signal can serve many requests:
+   * each detaches from it when it ends.
+   */
+  signal?: AbortSignal;
+};
+
 /**
  * Parameters of a `TextToSpeechSession`, in camelCase. The session ignores
  * the snake_case names (`voice_id`, `sample_rate`, ...) and warns once per

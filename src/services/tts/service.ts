@@ -6,6 +6,7 @@ import {
   TextToSpeechResponseInfo,
   TextToSpeechSessionParams,
   TextToSpeechTokenParams,
+  TextToSpeechTokenRequestOptions,
 } from "../..";
 import { BaseService } from "../base";
 import { RETRYABLE_STATUSES, TextToSpeechError } from "../../utils/errors/tts";
@@ -18,12 +19,20 @@ import { TextToSpeechSession } from "./session";
  * timer and detaches from `external`; call it once the request is over, so
  * a signal shared by many requests does not collect listeners.
  */
-function requestDeadline(timeoutMs: number, external?: AbortSignal) {
+function requestDeadline(
+  timeoutMs: number,
+  external?: AbortSignal,
+  /** What did not come in time, for the `TimeoutError`'s message. */
+  awaited = "audio",
+) {
   const controller = new AbortController();
   const timer = setTimeout(
     () =>
       controller.abort(
-        new DOMException(`no audio within ${timeoutMs} ms`, "TimeoutError"),
+        new DOMException(
+          `no ${awaited} within ${timeoutMs} ms`,
+          "TimeoutError",
+        ),
       ),
     timeoutMs,
   );
@@ -122,6 +131,8 @@ const DEFAULT_STREAM_TIMEOUT_MS = 30_000;
 const DEFAULT_READ_TIMEOUT_MS = 30_000;
 /** A buffered request waits for the whole audio; the API caps a request at 600 s. */
 const DEFAULT_SYNTHESIZE_TIMEOUT_MS = 610_000;
+/** A token request waits for the token host's whole answer. */
+const DEFAULT_TOKEN_TIMEOUT_MS = 30_000;
 
 /**
  * The reason in a FastAPI `detail`, which the token host answers refusals
@@ -640,13 +651,17 @@ export class TextToSpeechService extends BaseService {
    * it is `https://tts.us.assemblyai.com` (the default), and
    * `https://token.assemblyai.com` for any other host. A token works in
    * every zone.
-   * @param options.tokenBaseUrl - The token host to use instead.
+   * @param options - Another token host, a time limit (30 000 ms by default)
+   * and an abort signal.
    * @throws TextToSpeechError if the token service refuses the request; its
-   * message is the service's reason, such as `Invalid API key`.
+   * message is the service's reason, such as `Invalid API key`. A network
+   * failure or a timeout rejects with the runtime's own error instead: a
+   * `TypeError`, a `DOMException` named `TimeoutError` once `options.timeout`
+   * passes, or the reason of `options.signal`.
    */
   async createTemporaryToken(
     params: TextToSpeechTokenParams,
-    options: { tokenBaseUrl?: string } = {},
+    options: TextToSpeechTokenRequestOptions = {},
   ): Promise<string> {
     const search = new URLSearchParams({ product: "tts" });
     Object.entries(params).forEach(([key, value]) => {
@@ -656,14 +671,24 @@ export class TextToSpeechService extends BaseService {
     const base = (
       options.tokenBaseUrl ?? zoneTokenBaseUrl(this.serviceParams.baseUrl)
     ).replace(/\/$/, "");
-    const response = await this.fetchResponse(
-      `${base}/v1/token?${search.toString()}`,
-      {
-        method: "GET",
-      },
+    const deadline = requestDeadline(
+      options.timeout ?? DEFAULT_TOKEN_TIMEOUT_MS,
+      options.signal,
+      "token",
     );
-    if (!response.ok) throw await speechErrorFromResponse(response);
-    const data = (await response.json()) as { token: string };
-    return data.token;
+    try {
+      const response = await this.fetchResponse(
+        `${base}/v1/token?${search.toString()}`,
+        {
+          method: "GET",
+          signal: deadline.signal,
+        },
+      );
+      if (!response.ok) throw await speechErrorFromResponse(response);
+      const data = (await response.json()) as { token: string };
+      return data.token;
+    } finally {
+      deadline.release();
+    }
   }
 }

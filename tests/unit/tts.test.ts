@@ -1181,6 +1181,120 @@ describe("tts", () => {
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 
+  /** A 200 whose body never ends and errors with the signal's reason, as fetch's does. */
+  const mockUnfinishedAnswer = () =>
+    fetchMock.mockImplementationOnce(
+      async (_input, init) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: () =>
+            new Promise((_resolve, reject) => {
+              const signal = init!.signal!;
+              signal.addEventListener("abort", () => reject(signal.reason), {
+                once: true,
+              });
+            }),
+        }) as unknown as Response,
+    );
+
+  it.each([
+    ["no answer after the default 30 s", mockNoAnswer, {}, 30_000],
+    ["no answer after its timeout", mockNoAnswer, { timeout: 5_000 }, 5_000],
+    ["half an answer after 30 s", mockUnfinishedAnswer, {}, 30_000],
+    [
+      "half an answer after its timeout",
+      mockUnfinishedAnswer,
+      { timeout: 5_000 },
+      5_000,
+    ],
+  ])(
+    "createTemporaryToken gives up %s",
+    async (_name, mockAnswer, options, limit) => {
+      jest.useFakeTimers();
+      try {
+        // Given a token host that does not finish its answer
+        mockAnswer();
+
+        // When a token is requested
+        let error: unknown;
+        const call = client.tts
+          .createTemporaryToken({ expires_in_seconds: 60 }, options)
+          .catch((e) => (error = e));
+        await jest.advanceTimersByTimeAsync(limit - 1);
+        expect(error).toBeUndefined();
+        await jest.advanceTimersByTimeAsync(1);
+        await call;
+
+        // Then the call rejects at its limit and leaves no timer behind
+        expect(error).toBeInstanceOf(DOMException);
+        expect(error).toMatchObject({
+          name: "TimeoutError",
+          message: `no token within ${limit} ms`,
+        });
+        expect(jest.getTimerCount()).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    ["no answer", mockNoAnswer],
+    ["half an answer", mockUnfinishedAnswer],
+  ])(
+    "createTemporaryToken with %s ends at the caller's abort, with the caller's reason",
+    async (_name, mockAnswer) => {
+      // Given a token request that waits for its answer
+      mockAnswer();
+      const controller = new AbortController();
+      const reason = new Error("the user left");
+      const call = client.tts.createTemporaryToken(
+        { expires_in_seconds: 60 },
+        { signal: controller.signal },
+      );
+
+      // When the caller aborts it
+      setTimeout(() => controller.abort(reason), 5);
+
+      // Then it rejects with that very reason, and the request is aborted too
+      await expect(call).rejects.toBe(reason);
+      expect((fetchMock.mock.calls[0][1]!.signal as AbortSignal).aborted).toBe(
+        true,
+      );
+    },
+  );
+
+  it("createTemporaryToken calls leave no timer and no listener on a shared signal, however they end", async () => {
+    jest.useFakeTimers();
+    try {
+      const { signal } = new AbortController();
+      const mint = () =>
+        client.tts.createTemporaryToken({ expires_in_seconds: 60 }, { signal });
+
+      // Given a token, a refusal and a network failure
+      fetchMock.mockResponseOnce(JSON.stringify({ token: "tmp-token" }));
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ detail: "Invalid API key" }),
+        { status: 404, headers: { "content-type": "application/json" } },
+      );
+      fetchMock.mockRejectOnce(new TypeError("fetch failed"));
+
+      // When three calls share one signal
+      expect(await mint()).toBe("tmp-token");
+      await expect(mint()).rejects.toThrow("Invalid API key");
+      await expect(mint()).rejects.toThrow("fetch failed");
+
+      // Then nothing of them is left
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(getEventListeners(signal, "abort")).toHaveLength(0);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("stream releases the connection and the signal of a stream dropped unread once it is garbage-collected", async () => {
     // Given a stream nobody reads or cancels
     const register = jest.spyOn(FinalizationRegistry.prototype, "register");
