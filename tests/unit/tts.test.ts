@@ -801,6 +801,9 @@ describe("tts", () => {
         async (failure) => {
           const controller = new AbortController();
           const reason = new Error("caller-stop");
+          const transportError = Object.assign(new TypeError("terminated"), {
+            cause: new Error("other side closed"),
+          });
           const typedError = new TextToSpeechError("original SDK error", {
             status: 200,
             requestId: "req-1",
@@ -816,7 +819,7 @@ describe("tts", () => {
                 } else if (failure === "success") {
                   c.close();
                 } else if (failure === "cut") {
-                  c.error(new TypeError("terminated"));
+                  c.error(transportError);
                 } else if (failure === "typed") {
                   c.error(typedError);
                 } else if (failure === "abort") {
@@ -889,6 +892,8 @@ describe("tts", () => {
             });
             if (failure === "stall") {
               expect((error as Error).message).toContain("no audio for 20 ms");
+            } else {
+              expect((error as { cause: unknown }).cause).toBe(transportError);
             }
           }
           const expected =
