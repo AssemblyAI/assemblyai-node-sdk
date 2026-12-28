@@ -561,7 +561,15 @@ describe("streaming", () => {
     });
     onOpen = jest.fn();
     rt.on("open", onOpen);
-    await connect(rt, server);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await connect(rt, server);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("`whisper-rt` is deprecated"),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("should include universal-3-5-pro speech model in connection URL", async () => {
