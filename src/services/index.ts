@@ -41,7 +41,7 @@ const defaultStreamingUrl = "https://streaming.assemblyai.com";
 const defaultSyncUrl = "https://sync.assemblyai.com";
 const defaultDictationUrl = "https://dictation.assemblyai.com";
 const defaultDiarizationUrl = "https://diarization.assemblyai.com";
-const defaultLlmGatewayUrl = "https://llm-gateway.assemblyai.com";
+const defaultLlmGatewayUrl = "https://llmgw.us.assemblyai.com";
 const defaultTtsUrl = "https://tts.us.assemblyai.com";
 
 class AssemblyAI {
