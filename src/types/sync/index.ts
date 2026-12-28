@@ -73,10 +73,13 @@ export type SyncTranscriptionConfig = {
    */
   conversation_context?: string | string[];
   /**
-   * ISO 639-1 codes for the language(s) of the audio — a single-element
+   * ISO 639-1 codes for the language(s) of the audio, plus `en_au` and
+   * `en_uk` for English with Australian or British spelling — a single-element
    * array (e.g. `["es"]`) for monolingual audio, or several codes (e.g.
    * `["en", "es"]`) for multilingual audio. Ignored when `prompt` is set.
-   * Defaults to English.
+   * Defaults to English. Supported: en, en_au, en_uk, es, de, fr, it, pt,
+   * tr, nl, sv, no, da, fi, hi, vi, ar, he, ja, ur, zh, ko, ca, gl, ru, ro,
+   * et, fa, yue, af, mr, zu, xh, nn.
    */
   language_codes?: string[];
   /**
@@ -181,4 +184,12 @@ export type SyncTranscriptResponse = {
    * when the server predates the field.
    */
   request_time_ms?: number;
+  /**
+   * Live uploads only (`transcribeLive`, `openLive`): milliseconds from the
+   * last audio byte the server received to the finished transcript.
+   * `request_time_ms` on a live upload includes the recording, so compare
+   * latency with this field. `undefined` on `transcribe` and from servers
+   * that predate the field.
+   */
+  post_speech_ms?: number;
 };

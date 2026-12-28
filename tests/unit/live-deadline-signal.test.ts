@@ -1,7 +1,12 @@
 import http from "http";
 import { AddressInfo } from "net";
 import { getEventListeners } from "events";
-import { AssemblyAI, DictationError, SyncTranscriptError } from "../../src";
+import {
+  AssemblyAI,
+  DiarizationError,
+  DictationError,
+  SyncTranscriptError,
+} from "../../src";
 
 const okBody = JSON.stringify({
   text: "ok",
@@ -44,6 +49,7 @@ beforeAll(async () => {
     apiKey: "key",
     syncBaseUrl: url,
     dictationBaseUrl: url,
+    diarizationBaseUrl: url,
   });
 });
 
@@ -74,6 +80,10 @@ describe("a signal shared by many live requests", () => {
       await client.sync.transcribeLive(chunks(), pcm, { signal });
       await client.dictation.transcribeLive(audio(), pcm, { signal });
       await client.dictation.transcribeLive(chunks(), pcm, { signal });
+      await client.diarization.diarize(
+        { audio: audio(), config: pcm },
+        { signal },
+      );
     }
     expect(abortListeners(signal)).toBe(0);
   });
@@ -88,31 +98,52 @@ describe("a signal shared by many live requests", () => {
       await expect(
         client.dictation.transcribeLive(chunks(), pcm, { signal }),
       ).rejects.toBeInstanceOf(DictationError);
+      await expect(
+        client.diarization.diarize({ audio: audio(), config: pcm }, { signal }),
+      ).rejects.toBeInstanceOf(DiarizationError);
     }
     expect(abortListeners(signal)).toBe(0);
   });
 
-  it("still cancels the request in flight when it aborts", async () => {
-    answer = "hang";
-    const shared = new AbortController();
-    const pending = client.sync.transcribe(audio(), pcm, {
-      signal: shared.signal,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(abortListeners(shared.signal)).toBe(1);
-    shared.abort(new Error("shutting down"));
-    await expect(pending).rejects.toThrow("shutting down");
-    expect(abortListeners(shared.signal)).toBe(0);
-  });
+  it.each(["sync", "diarization"] as const)(
+    "still cancels the %s request in flight when it aborts",
+    async (service) => {
+      answer = "hang";
+      const shared = new AbortController();
+      const pending =
+        service === "sync"
+          ? client.sync.transcribe(audio(), pcm, { signal: shared.signal })
+          : client.diarization.diarize(
+              { audio: audio(), config: pcm },
+              { signal: shared.signal },
+            );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(abortListeners(shared.signal)).toBe(1);
+      shared.abort(new Error("shutting down"));
+      await expect(pending).rejects.toThrow("shutting down");
+      expect(abortListeners(shared.signal)).toBe(0);
+    },
+  );
 
-  it("still applies the timeout alongside the signal", async () => {
-    answer = "hang";
-    const { signal } = new AbortController();
-    await expect(
-      client.dictation.transcribeLive(audio(), pcm, { signal, timeout: 50 }),
-    ).rejects.toMatchObject({ name: "TimeoutError" });
-    expect(abortListeners(signal)).toBe(0);
-  });
+  it.each(["dictation", "diarization"] as const)(
+    "still applies the %s timeout alongside the signal",
+    async (service) => {
+      answer = "hang";
+      const { signal } = new AbortController();
+      await expect(
+        service === "dictation"
+          ? client.dictation.transcribeLive(audio(), pcm, {
+              signal,
+              timeout: 50,
+            })
+          : client.diarization.diarize(
+              { audio: audio(), config: pcm },
+              { signal, timeout: 50 },
+            ),
+      ).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(abortListeners(signal)).toBe(0);
+    },
+  );
 
   it("leaves an openLive() session working with its own signal", async () => {
     const session = client.sync.openLive(pcm);
@@ -139,19 +170,26 @@ describe("a signal shared by many live requests", () => {
     expect(abortListeners(shared.signal)).toBe(0);
   });
 
-  it("keeps cancellation active while reading a partial response body", async () => {
-    answer = "body";
-    const shared = new AbortController();
-    const responding = new Promise((resolve) =>
-      server.once("partial-response", resolve),
-    );
-    const pending = client.sync.transcribe(audio(), pcm, {
-      signal: shared.signal,
-    });
-    await responding;
-    expect(abortListeners(shared.signal)).toBe(1);
-    shared.abort();
-    await expect(pending).rejects.toThrow();
-    expect(abortListeners(shared.signal)).toBe(0);
-  });
+  it.each(["sync", "diarization"] as const)(
+    "keeps cancellation active while reading a partial %s response body",
+    async (service) => {
+      answer = "body";
+      const shared = new AbortController();
+      const responding = new Promise((resolve) =>
+        server.once("partial-response", resolve),
+      );
+      const pending =
+        service === "sync"
+          ? client.sync.transcribe(audio(), pcm, { signal: shared.signal })
+          : client.diarization.diarize(
+              { audio: audio(), config: pcm },
+              { signal: shared.signal },
+            );
+      await responding;
+      expect(abortListeners(shared.signal)).toBe(1);
+      shared.abort();
+      await expect(pending).rejects.toThrow();
+      expect(abortListeners(shared.signal)).toBe(0);
+    },
+  );
 });
