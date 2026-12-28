@@ -6,7 +6,7 @@ import {
   defaultBaseUrl,
   requestMatches,
 } from "./utils";
-import { readFile } from "fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 
 fetchMock.enableMocks();
 
@@ -60,6 +60,43 @@ describe("transcript", () => {
     expect(transcript.status).not.toBe("complete");
   });
 
+  it("submit should send an uppercase-scheme URL as audio_url", async () => {
+    const audioUrl = "HTTPS://example.com/a.mp3";
+    const matchesUpload = requestMatches({
+      url: "/v2/upload",
+      method: "POST",
+    });
+    const matchesTranscript = requestMatches({
+      url: "/v2/transcript",
+      method: "POST",
+    });
+    fetchMock.doMockIf(
+      (request) => matchesUpload(request) || matchesTranscript(request),
+      async (request) =>
+        JSON.stringify(
+          matchesUpload(request)
+            ? { upload_url: "https://example.com/upload" }
+            : { id: transcriptId, status: "queued" },
+        ),
+    );
+    const transcript = await assembly.transcripts.submit({
+      audio: audioUrl,
+    });
+
+    expect(["processing", "queued"]).toContain(transcript.status);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(`${defaultBaseUrl}/v2/transcript`, {
+      body: JSON.stringify({ audio_url: audioUrl }),
+      cache: "no-store",
+      headers: {
+        Authorization: defaultApiKey,
+        "Content-Type": "application/json",
+        "User-Agent": expect.any(String),
+      },
+      method: "POST",
+    });
+  });
+
   it("submit create the transcript object with a remote url as audio_url", async () => {
     fetchMock.doMockOnceIf(
       requestMatches({ url: "/v2/transcript", method: "POST" }),
@@ -109,6 +146,58 @@ describe("transcript", () => {
     });
 
     expect(["processing", "queued"]).toContain(transcript.status);
+  });
+
+  it("submit should upload a local file path starting with http", async () => {
+    const tempDir = await mkdtemp(
+      path.join(process.cwd(), "http-local-audio-"),
+    );
+    const audioPath = path.relative(
+      process.cwd(),
+      path.join(tempDir, "audio.wav"),
+    );
+    const uploadUrl = "https://example.com/upload";
+
+    try {
+      await writeFile(audioPath, "local audio");
+      const matchesUpload = requestMatches({
+        url: "/v2/upload",
+        method: "POST",
+      });
+      const matchesTranscript = requestMatches({
+        url: "/v2/transcript",
+        method: "POST",
+      });
+      fetchMock.doMockIf(
+        (request) => matchesUpload(request) || matchesTranscript(request),
+        async (request) =>
+          JSON.stringify(
+            matchesUpload(request)
+              ? { upload_url: uploadUrl }
+              : { id: transcriptId, status: "queued" },
+          ),
+      );
+      const transcript = await assembly.transcripts.submit({
+        audio: audioPath,
+      });
+
+      expect(["processing", "queued"]).toContain(transcript.status);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenNthCalledWith(
+        1,
+        `${defaultBaseUrl}/v2/upload`,
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(fetch).toHaveBeenNthCalledWith(
+        2,
+        `${defaultBaseUrl}/v2/transcript`,
+        expect.objectContaining({
+          body: JSON.stringify({ audio_url: uploadUrl }),
+        }),
+      );
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("submit should create the transcript object from data URI", async () => {
