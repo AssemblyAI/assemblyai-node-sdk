@@ -224,4 +224,34 @@ describe("VadTimeline window behavior", () => {
     const inWindow = t.framesInWindow(0, 1000);
     expect(inWindow.length).toBe(3);
   });
+
+  it("orders frames by timestamp when channel chunks arrive out of order", () => {
+    const t = new VadTimeline(60_000);
+    t.pushFrame(frame(20, "mic", false));
+    t.pushFrame(frame(40, "mic", false));
+    t.pushFrame(frame(20, "system", true));
+    t.pushFrame(frame(40, "system", true));
+
+    expect(t.framesInWindow(0, 60).map((f) => `${f.channel}:${f.ts}`)).toEqual([
+      "mic:20",
+      "system:20",
+      "mic:40",
+      "system:40",
+    ]);
+  });
+
+  it("attributes a word by timestamp after out-of-order channel chunks", () => {
+    const t = new VadTimeline(60_000);
+    t.pushFrame(frame(20, "mic", false));
+    t.pushFrame(frame(40, "mic", false));
+    t.pushFrame(frame(20, "system", true));
+    t.pushFrame(frame(40, "system", true));
+
+    const ch = attributeWord(
+      { start: 0, end: 60, confidence: 1, text: "hello", word_is_final: true },
+      t,
+      { dominanceRatio: 4 },
+    );
+    expect(ch).toBe("system");
+  });
 });
