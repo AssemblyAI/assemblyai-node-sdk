@@ -489,7 +489,7 @@ export class StreamingTranscriber {
 
     if (this.params.speechModel === "whisper-rt") {
       console.warn(
-        "[Deprecation Warning] The speech model `whisper-rt` is deprecated and retires on March 31, 2027. Please use `assemblyai-stt-3-7-realtime` instead.",
+        "[Deprecation Warning] The speech model `whisper-rt` is deprecated and retires on March 31, 2027. Please use `assemblyai-stt-3-7-realtime` instead. It supports fewer languages, so check that yours is covered before switching.",
       );
     }
 

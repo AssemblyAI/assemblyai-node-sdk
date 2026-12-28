@@ -2,7 +2,7 @@
 
 ## [4.45.2]
 
-- Deprecate the streaming speech model `whisper-rt`, which retires on March 31, 2027. A connection that uses it now logs a deprecation warning. Use `assemblyai-stt-3-7-realtime` instead
+- Deprecate the streaming speech model `whisper-rt`, which retires on March 31, 2027. A connection that uses it now logs a deprecation warning. Use `assemblyai-stt-3-7-realtime` instead. It supports fewer languages, so check that yours is covered before switching
 
 ## [4.45.1]
 
