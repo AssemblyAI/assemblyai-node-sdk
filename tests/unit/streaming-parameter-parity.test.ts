@@ -15,7 +15,7 @@ async function connect(params: Partial<StreamingTranscriberParams> = {}) {
     ...params,
   });
   const connected = transcriber.connect();
-  await server.connected;
+  await Promise.race([server.connected, connected]);
   server.send(
     JSON.stringify({ type: "Begin", id: "session", expires_at: 123456789 }),
   );
@@ -82,6 +82,19 @@ describe("streaming parameter parity", () => {
       expect(query.get("max_turn_duration")).toBe(String(maxTurnDuration));
     },
   );
+
+  it.each([
+    ["endOfTurnConfidenceThreshold", "end_of_turn_confidence_threshold"],
+    ["maxTurnSilence", "max_turn_silence"],
+    ["maxTurnDuration", "max_turn_duration"],
+    ["formatTurns", "format_turns"],
+    ["filterProfanity", "filter_profanity"],
+  ])("ignores JavaScript null for %s", async (parameter, key) => {
+    const query = await connect({
+      [parameter]: null,
+    } as unknown as Partial<StreamingTranscriberParams>);
+    expect(query.has(key)).toBe(false);
+  });
 
   it("leaves optional parameters absent when they are not provided", async () => {
     const query = await connect();

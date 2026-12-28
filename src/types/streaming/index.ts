@@ -108,7 +108,7 @@ export type StreamingTranscriberParams = {
   maxTurnSilence?: number;
   vadThreshold?: number;
   /**
-   * Maximum duration of a turn, in milliseconds.
+   * Maximum duration of a turn, in milliseconds (16 000–128 000), before the server ends it.
    */
   maxTurnDuration?: number;
   formatTurns?: boolean;
@@ -156,6 +156,24 @@ export type StreamingTranscriberParams = {
    * actually changed — so expect "at most one per interval", not exactly one.
    */
   speakerLabelsRevisionIntervalMs?: number;
+  /**
+   * Keep this session's speaker state so a later session can resume it with
+   * `resumeId`. State is kept for 3 minutes after the session ends. Only
+   * used when `speakerLabels` is enabled; a session opened with `resumeId`
+   * is resumable too.
+   */
+  resumable?: boolean;
+  /**
+   * The `id` from the `Begin` event of an earlier session opened with
+   * `resumable` or `resumeId`, with the same API key (or a temporary token
+   * issued from it) and the same diarization settings. The same speakers keep
+   * the same labels. `Begin.resumed` says whether the state was restored;
+   * when `false`, a `Warning` (code 4002) says why and the session continues
+   * with fresh speaker labels. A chain can be resumed for at most 12 hours
+   * from its first session. Only used when `speakerLabels` is enabled; a
+   * value that isn't a session id refuses the connection.
+   */
+  resumeId?: string;
   voiceFocus?: VoiceFocusModel;
   voiceFocusThreshold?: number;
   continuousPartials?: boolean;
@@ -338,6 +356,11 @@ export type BeginEvent = {
   type: "Begin";
   id: string;
   expires_at: number;
+  /**
+   * Whether the speaker state of the session named by `resumeId` was
+   * restored. Present only for a session opened with `resumeId`.
+   */
+  resumed?: boolean;
 };
 
 export type SpeechStartedEvent = {

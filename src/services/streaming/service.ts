@@ -397,7 +397,7 @@ export class StreamingTranscriber {
       searchParams.set("sample_rate", this.params.sampleRate.toString());
     }
 
-    if (this.params.endOfTurnConfidenceThreshold !== undefined) {
+    if (this.params.endOfTurnConfidenceThreshold != null) {
       searchParams.set(
         "end_of_turn_confidence_threshold",
         this.params.endOfTurnConfidenceThreshold.toString(),
@@ -422,7 +422,7 @@ export class StreamingTranscriber {
       searchParams.set("min_turn_silence", effectiveMinTurnSilence.toString());
     }
 
-    if (this.params.maxTurnSilence !== undefined) {
+    if (this.params.maxTurnSilence != null) {
       searchParams.set(
         "max_turn_silence",
         this.params.maxTurnSilence.toString(),
@@ -433,14 +433,14 @@ export class StreamingTranscriber {
       searchParams.set("vad_threshold", this.params.vadThreshold.toString());
     }
 
-    if (this.params.maxTurnDuration !== undefined) {
+    if (this.params.maxTurnDuration != null) {
       searchParams.set(
         "max_turn_duration",
         this.params.maxTurnDuration.toString(),
       );
     }
 
-    if (this.params.formatTurns !== undefined) {
+    if (this.params.formatTurns != null) {
       searchParams.set("format_turns", this.params.formatTurns.toString());
     }
 
@@ -482,7 +482,7 @@ export class StreamingTranscriber {
       searchParams.set("agent_context", this.params.agentContext);
     }
 
-    if (this.params.filterProfanity !== undefined) {
+    if (this.params.filterProfanity != null) {
       searchParams.set(
         "filter_profanity",
         this.params.filterProfanity.toString(),
@@ -543,6 +543,14 @@ export class StreamingTranscriber {
         "speaker_labels_revision_interval_ms",
         this.params.speakerLabelsRevisionIntervalMs.toString(),
       );
+    }
+
+    if (this.params.resumable !== undefined) {
+      searchParams.set("resumable", this.params.resumable.toString());
+    }
+
+    if (this.params.resumeId !== undefined) {
+      searchParams.set("resume_id", this.params.resumeId);
     }
 
     if (this.params.voiceFocus) {
