@@ -462,6 +462,25 @@ describe("transcript", () => {
     expect(redactedAudioResponse).toBeTruthy();
   });
 
+  it("should report bodyUsed after reading the redacted audio file", async () => {
+    fetchMock.doMockOnceIf(
+      requestMatches({
+        url: `/v2/transcript/${transcriptId}/redacted-audio`,
+        method: "GET",
+      }),
+      JSON.stringify({
+        status: "redacted_audio_ready",
+        redacted_audio_url: "https://some-url.com",
+      }),
+    );
+    fetchMock.doMockOnceIf("https://some-url.com/", "audio data");
+    const redactedAudioResponse =
+      await assembly.transcripts.redactedAudioFile(transcriptId);
+    expect(redactedAudioResponse.bodyUsed).toBe(false);
+    await redactedAudioResponse.arrayBuffer();
+    expect(redactedAudioResponse.bodyUsed).toBe(true);
+  });
+
   it("should word search", async () => {
     fetchMock.mockResponseOnce(
       JSON.stringify({
