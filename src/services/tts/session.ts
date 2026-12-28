@@ -15,6 +15,7 @@ import {
   TtsFlushDoneEvent,
   TtsTerminationEvent,
   TtsWordBoundariesEvent,
+  TtsWordTimestampsEvent,
 } from "../..";
 import { RETRYABLE_STATUSES, TextToSpeechError } from "../../utils/errors/tts";
 import { base64ToBytes } from "../../utils/base64";
@@ -52,9 +53,18 @@ const SNAKE_CASE_PARAMS: readonly (readonly [
   ["model_id", "modelId"],
   ["sample_rate", "sampleRate"],
   ["extend_biometric_consent", "extendBiometricConsent"],
-  ["word_boundaries", "wordBoundaries"],
+  ["word_timestamps", "wordTimestamps"],
+  ["word_boundaries", "wordTimestamps"],
   ["inactivity_timeout", "inactivityTimeout"],
 ];
+/**
+ * The `Begin.configuration` keys of word timings, each with its earlier name.
+ * The API answers with the names of the setting the client sent.
+ */
+const WORD_TIMESTAMPS_KEYS = [
+  ["word_timestamps", "word_boundaries"],
+  ["word_timestamps_requested", "word_boundaries_requested"],
+] as const;
 
 let warnedSnakeCaseParams = false;
 
@@ -70,10 +80,54 @@ function warnSnakeCaseParams(params: TextToSpeechSessionParams) {
   );
   if (ignored.length === 0) return;
   warnedSnakeCaseParams = true;
+  const camelCase = [...new Set(ignored.map(([, param]) => param))];
   console.warn(
     `TextToSpeechSession: ignored ${ignored.map(([name]) => name).join(", ")}; ` +
-      `session parameters are camelCase: ${ignored.map(([, param]) => param).join(", ")}.`,
+      `session parameters are camelCase: ${camelCase.join(", ")}.`,
   );
+}
+
+/**
+ * Whether to ask for word timings: `wordTimestamps`, or its deprecated alias
+ * `wordBoundaries`. Off when neither is given.
+ * @throws Error if both are given with different values.
+ */
+function wordTimestampsOf(params: TextToSpeechSessionParams): boolean {
+  const { wordTimestamps, wordBoundaries } = params;
+  const given = (value: unknown) => value !== undefined && value !== null;
+  if (
+    given(wordTimestamps) &&
+    given(wordBoundaries) &&
+    wordTimestamps !== wordBoundaries
+  ) {
+    throw new Error(
+      `wordTimestamps (${String(wordTimestamps)}) and wordBoundaries ` +
+        `(${String(wordBoundaries)}) disagree. wordBoundaries is the ` +
+        "deprecated name of wordTimestamps: pass wordTimestamps alone.",
+    );
+  }
+  return (given(wordTimestamps) ? wordTimestamps : wordBoundaries) ?? false;
+}
+
+/**
+ * `begin` with its configuration's word timings keys under both names: the
+ * API sends the names of the setting the client sent, and an older API only
+ * the earlier ones. Neither name replaces a value the API sent.
+ */
+function withBothWordTimestampsKeys(begin: TtsBeginEvent): TtsBeginEvent {
+  const configuration = begin.configuration as unknown;
+  if (typeof configuration !== "object" || configuration === null) {
+    return begin;
+  }
+  const keys = configuration as Record<string, unknown>;
+  for (const [name, earlier] of WORD_TIMESTAMPS_KEYS) {
+    if (keys[name] === undefined && keys[earlier] !== undefined) {
+      keys[name] = keys[earlier];
+    } else if (keys[earlier] === undefined && keys[name] !== undefined) {
+      keys[earlier] = keys[name];
+    }
+  }
+  return begin;
 }
 
 type PullItem =
@@ -203,7 +257,7 @@ function codePointLength(text: string): number {
 type SessionFrame =
   | TtsAudioEvent
   | TtsFlushDoneEvent
-  | TtsWordBoundariesEvent
+  | TtsWordTimestampsEvent
   | TtsCancelledEvent
   | TtsTerminationEvent;
 
@@ -259,7 +313,15 @@ function readFrame(frame: Record<string, unknown>): SessionFrame | undefined {
     case "FlushDone":
       flushIdOf(frame);
       return frame as unknown as TtsFlushDoneEvent;
+    case "WordTimestamps":
     case "WordBoundaries":
+      // The same frame under its two names: the API sends `WordTimestamps`
+      // for `word_timestamps`, which the SDK sends, and an older API
+      // `WordBoundaries`.
+      return {
+        ...(frame as unknown as TtsWordTimestampsEvent),
+        type: "WordTimestamps",
+      };
     case "Cancelled":
     case "Termination":
       return frame as unknown as SessionFrame;
@@ -326,7 +388,7 @@ function errorFromClose(code: number, reason: string): TextToSpeechError {
  * Audio is delivered one of two ways: pulled with `speak()` / `audio()`,
  * one request at a time in order, or pushed to an `audio` listener
  * registered with `on()`. Listeners for the other events (`flushDone`,
- * `wordBoundaries`, `cancelled`, `termination`, `error`, `close`) are
+ * `wordTimestamps`, `cancelled`, `termination`, `error`, `close`) are
  * optional. A listener that throws is logged with `console.error` and the
  * session goes on. A refusal rejects `connect()`; a failure mid-session
  * rejects the `audio()` iteration or the next send, and a failure nothing
@@ -368,12 +430,16 @@ export class TextToSpeechSession {
 
   /** The temporary token of the next connection; `connect({ token })` replaces it. */
   private token?: string;
+  /** Whether the session asks for word timings. */
+  private readonly wordTimestamps: boolean;
 
   /**
    * @param params - The session's parameters.
    * @param internal - Set by `client.tts.session()`: `userAgent` is the
    * client's User-Agent, which the handshake sends on Node.
-   * @throws Error if neither `apiKey` nor `token` is given.
+   * @throws Error if neither `apiKey` nor `token` is given, or if
+   * `wordTimestamps` and its deprecated alias `wordBoundaries` are both
+   * given with different values.
    */
   constructor(
     private readonly params: TextToSpeechSessionParams,
@@ -382,6 +448,7 @@ export class TextToSpeechSession {
     if (!params.token && !params.apiKey) {
       throw new Error("API key or temporary token is required.");
     }
+    this.wordTimestamps = wordTimestampsOf(params);
     warnSnakeCaseParams(params);
     this.token = params.token;
   }
@@ -394,6 +461,14 @@ export class TextToSpeechSession {
   on(event: "begin", listener: (event: TtsBeginEvent) => void): void;
   on(event: "audio", listener: (event: TtsAudioEvent) => void): void;
   on(event: "flushDone", listener: (event: TtsFlushDoneEvent) => void): void;
+  on(
+    event: "wordTimestamps",
+    listener: (event: TtsWordTimestampsEvent) => void,
+  ): void;
+  /**
+   * @deprecated Use the `wordTimestamps` event, which receives the same
+   * events with `type: "WordTimestamps"`.
+   */
   on(
     event: "wordBoundaries",
     listener: (event: TtsWordBoundariesEvent) => void,
@@ -436,7 +511,8 @@ export class TextToSpeechSession {
     set("language", p.language);
     set("sample_rate", p.sampleRate);
     set("encoding", p.encoding);
-    set("word_boundaries", p.wordBoundaries ?? false);
+    // Always the current name, so the API answers with the current names.
+    set("word_timestamps", this.wordTimestamps);
     set("inactivity_timeout", p.inactivityTimeout);
     set("extend_biometric_consent", p.extendBiometricConsent);
     set("token", this.token);
@@ -607,7 +683,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         const frame = parseFrame(data);
         if (!frame) return;
         if (frame.type === "Begin") {
-          const begin = frame as unknown as TtsBeginEvent;
+          const begin = withBothWordTimestampsKeys(
+            frame as unknown as TtsBeginEvent,
+          );
           this.begin = begin;
           settle(() => resolve(begin));
           this.emit("begin", begin);
@@ -672,8 +750,11 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         this.enqueue({ kind: "done", flushId: event.flush_id });
         this.emit("flushDone", event);
         return;
-      case "WordBoundaries":
-        this.emit("wordBoundaries", event);
+      case "WordTimestamps":
+        this.emit("wordTimestamps", event);
+        if (this.listeners.wordBoundaries) {
+          this.emit("wordBoundaries", { ...event, type: "WordBoundaries" });
+        }
         return;
       case "Cancelled": {
         const cancelId = this.cancelIds.shift() ?? -1;

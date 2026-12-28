@@ -254,7 +254,16 @@ export type TextToSpeechSessionParams = {
   sampleRate?: TextToSpeechSampleRate;
   /** `pcm_s16le` (default), `pcm_mulaw` or `pcm_alaw`. A session has no MP3 or container. */
   encoding?: LiteralUnion<Exclude<TextToSpeechEncoding, "mp3">, string>;
-  /** Whether the server sends `wordBoundaries` events. Off by default here. */
+  /**
+   * Whether the API sends each request's word timings, as `wordTimestamps`
+   * events. Off by default here. Sent as `word_timestamps`.
+   */
+  wordTimestamps?: boolean;
+  /**
+   * The earlier name of `wordTimestamps`, also sent as `word_timestamps`.
+   * When both are given with different values, the session throws.
+   * @deprecated Use `wordTimestamps`.
+   */
   wordBoundaries?: boolean;
   /**
    * Seconds (5 to 120, default 120) without a frame in either direction
@@ -302,8 +311,25 @@ export type TtsBeginEvent = {
   id: string;
   /** Unix time in seconds at which the session's maximum duration ends. */
   expires_at: number;
-  /** The session as created: effective parameters, `model`, `voice_id`, `limits` and more. */
-  configuration: Record<string, unknown>;
+  /**
+   * The session as created: effective parameters, `model`, `voice_id`,
+   * `limits` and more. The SDK fills in the word timings keys under both
+   * names, whichever names the API sent.
+   */
+  configuration: Record<string, unknown> & {
+    /**
+     * Whether the session sends word timings. `false` with
+     * `word_timestamps_requested: true` means the API could not supply them
+     * for this session.
+     */
+    word_timestamps?: boolean;
+    /** Whether the session asked for word timings. */
+    word_timestamps_requested?: boolean;
+    /** @deprecated Use `word_timestamps`, which has the same value. */
+    word_boundaries?: boolean;
+    /** @deprecated Use `word_timestamps_requested`, which has the same value. */
+    word_boundaries_requested?: boolean;
+  };
 };
 
 /** A piece of a request's audio. */
@@ -344,12 +370,21 @@ export type TtsWord = {
  * Japanese, Chinese and Cantonese a long request often gets no timings:
  * flush every sentence or two to keep them.
  */
-export type TtsWordBoundariesEvent = {
-  type: "WordBoundaries";
+export type TtsWordTimestampsEvent = {
+  type: "WordTimestamps";
   flush_id: number;
   /** Where the request's audio starts on the session's timeline. */
   audio_start_ms: number;
   words: TtsWord[];
+};
+
+/**
+ * The same word timings as `TtsWordTimestampsEvent`, under the earlier name
+ * that the `wordBoundaries` listener receives.
+ * @deprecated Use `TtsWordTimestampsEvent` and the `wordTimestamps` event.
+ */
+export type TtsWordBoundariesEvent = Omit<TtsWordTimestampsEvent, "type"> & {
+  type: "WordBoundaries";
 };
 
 /** The answer to a `Cancel`. */
@@ -386,6 +421,8 @@ export type TextToSpeechSessionEvents =
   | "begin"
   | "audio"
   | "flushDone"
+  | "wordTimestamps"
+  // Deprecated: the earlier name of `wordTimestamps`.
   | "wordBoundaries"
   | "cancelled"
   | "termination"
@@ -396,6 +433,8 @@ export type TextToSpeechSessionListeners = {
   begin?: (event: TtsBeginEvent) => void;
   audio?: (event: TtsAudioEvent) => void;
   flushDone?: (event: TtsFlushDoneEvent) => void;
+  wordTimestamps?: (event: TtsWordTimestampsEvent) => void;
+  /** @deprecated Use `wordTimestamps`, which receives the same events. */
   wordBoundaries?: (event: TtsWordBoundariesEvent) => void;
   cancelled?: (event: TtsCancelledEvent) => void;
   termination?: (event: TtsTerminationEvent) => void;
