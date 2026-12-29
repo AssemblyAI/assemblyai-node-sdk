@@ -248,6 +248,7 @@ export type StreamingSpeechModel =
   | "universal-streaming-multilingual"
   | "u3-rt-pro"
   | "u3-rt-pro-beta-1"
+  // Deprecated: retires March 31, 2027. Use "assemblyai-stt-3-7-realtime" instead.
   | "whisper-rt"
   | "universal-3-5-pro"
   | "universal-3-6"
