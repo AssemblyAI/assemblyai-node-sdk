@@ -1,6 +1,8 @@
 import { readFile } from "#fs";
 import { BaseService } from "../base";
 import { UploadedFile, FileUploadParams, FileUploadData } from "../..";
+import { isWebReadableStream } from "../../utils/live";
+import { canSendStreams, readRequestBody } from "../../utils/requestStreams";
 
 export class FileService extends BaseService {
   /**
@@ -17,6 +19,9 @@ export class FileService extends BaseService {
         fileData = await readFile(input);
       }
     } else fileData = input;
+    if (isWebReadableStream(fileData) && !canSendStreams()) {
+      fileData = await readRequestBody(fileData);
+    }
 
     const data = await this.fetchJson<UploadedFile>("/v2/upload", {
       method: "POST",
