@@ -84,6 +84,46 @@ describe("realtime", () => {
     );
   });
 
+  it("rejects connect() when the handshake times out", async () => {
+    const timeoutUrl = "wss://localhost:9990";
+    const timeoutServer = new WS(timeoutUrl);
+    const rtNew = new RealtimeTranscriber({
+      realtimeUrl: timeoutUrl,
+      apiKey,
+    });
+
+    const connectPromise = rtNew.connect({ timeout: 10 });
+    await timeoutServer.connected;
+
+    await expect(connectPromise).rejects.toThrow(
+      "Realtime connection timed out after 10ms",
+    );
+    await timeoutServer.closed;
+    WS.clean();
+  });
+
+  it("rejects connect() and cleans up on a pre-session protocol error", async () => {
+    const errorUrl = "wss://localhost:9989";
+    const errorServer = new WS(errorUrl);
+    const onError = jest.fn();
+    const rtNew = new RealtimeTranscriber({ realtimeUrl: errorUrl, apiKey });
+    rtNew.on("error", onError);
+
+    const connectPromise = rtNew.connect({ timeout: 1_000 });
+    await errorServer.connected;
+    errorServer.send(JSON.stringify({ error: "Not Authorized" }));
+
+    await expect(connectPromise).rejects.toThrow("Not Authorized");
+    expect(onError).toHaveBeenCalledWith(expect.any(RealtimeError));
+
+    // The failed socket is discarded, so a later connection is allowed.
+    WS.clean();
+    const retryServer = new WS(errorUrl);
+    await connect(rtNew, retryServer);
+    await close(rtNew, retryServer);
+    WS.clean();
+  });
+
   // Regression: connect() must reject when a WebSocket error
   // fires before SessionBegins instead of hanging indefinitely.
   it("rejects connect() when WebSocket errors before SessionBegins", async () => {
