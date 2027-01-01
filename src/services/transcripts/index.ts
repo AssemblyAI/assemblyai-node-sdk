@@ -279,7 +279,9 @@ export class TranscriptService extends BaseService {
       arrayBuffer: response.arrayBuffer.bind(response),
       blob: response.blob.bind(response),
       body: response.body,
-      bodyUsed: response.bodyUsed,
+      get bodyUsed() {
+        return response.bodyUsed;
+      },
     };
   }
 }
