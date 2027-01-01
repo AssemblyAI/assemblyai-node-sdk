@@ -313,6 +313,11 @@ export class StreamingTranscriber {
       if (new Set(names).size !== names.length) {
         throw new Error("StreamingTranscriber.channels names must be unique.");
       }
+      if (params.encoding && params.encoding !== "pcm_s16le") {
+        throw new Error(
+          'Dual-channel mode only supports "pcm_s16le" encoding; the mixer emits raw Int16 PCM.',
+        );
+      }
       this.isDualChannel = true;
       this.channelNames = names;
       const att = params.channelAttribution ?? {};

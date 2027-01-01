@@ -71,6 +71,35 @@ describe("StreamingTranscriber constructor validation (dual-channel)", () => {
         }),
     ).toThrow(/unique/);
   });
+
+  it.each(["pcm_mulaw", "opus", "ogg_opus", "aac"] as const)(
+    "throws when dual-channel mode uses %s encoding",
+    (encoding) => {
+      expect(
+        () =>
+          new StreamingTranscriber({
+            token: "t",
+            sampleRate: 16_000,
+            speechModel: "u3-rt-pro",
+            encoding,
+            channels: [{ name: "mic" }, { name: "system" }],
+          }),
+      ).toThrow(/pcm_s16le/);
+    },
+  );
+
+  it("accepts explicit pcm_s16le encoding in dual-channel mode", () => {
+    expect(
+      () =>
+        new StreamingTranscriber({
+          token: "t",
+          sampleRate: 16_000,
+          speechModel: "u3-rt-pro",
+          encoding: "pcm_s16le",
+          channels: [{ name: "mic" }, { name: "system" }],
+        }),
+    ).not.toThrow();
+  });
 });
 
 describe("StreamingTranscriber single-channel backward compat", () => {
