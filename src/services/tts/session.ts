@@ -34,7 +34,10 @@ const MAX_GENERATE_CHARS = 2000;
 const DEFAULT_TEXT_MAX_BUFFER_CHARS = 8000;
 /** `readyState` of a WebSocket still opening, the same in every runtime. */
 const CONNECTING = 0;
-/** Audio frames queued for pulling before the oldest is dropped (~160 s). */
+/**
+ * Audio frames (~160 s) queued on a connection nobody reads before the oldest
+ * is dropped. A connection an `audio()` iteration has read keeps them all.
+ */
 const PULL_QUEUE_FRAMES = 2000;
 /** Closes after which a new session can succeed. */
 const RETRYABLE_CLOSE_CODES = new Set([1006, 1011, 1012, 3005, 3008, 3009]);
@@ -148,6 +151,12 @@ class PullQueue {
   private audioItems = 0;
   private waiter?: (item: PullItem) => void;
   dropped = false;
+  /**
+   * An `audio()` iteration has started on this connection, so its audio is
+   * wanted. A player reads at playback pace and falls minutes behind the API,
+   * which sends audio about ten times faster than it plays.
+   */
+  wasRead = false;
   /** A socket was opened for this connection. */
   hadSocket = false;
   /** The connection is over and its `closed` item is queued. */
@@ -193,7 +202,7 @@ class PullQueue {
       return;
     }
     if (item.kind === "audio") {
-      if (this.audioItems >= PULL_QUEUE_FRAMES) {
+      if (!this.wasRead && this.audioItems >= PULL_QUEUE_FRAMES) {
         // Drop the oldest audio, never a marker, so `audio()` always ends.
         const index = this.items.findIndex((queued) => queued.kind === "audio");
         this.items.splice(index, 1);
@@ -417,7 +426,8 @@ export class TextToSpeechSession {
   private nextFlushId = 0;
   private cancelIds: number[] = [];
   private errorRaised = false;
-  private reading = false;
+  /** The running `audio()` iteration; a `cancel()` ends its turn at once. */
+  private reader?: object;
   private terminationResolve?: () => void;
   private abortConnect?: (error: TextToSpeechError) => void;
 
@@ -525,7 +535,7 @@ export class TextToSpeechSession {
     this.nextFlushId = 0;
     this.cancelIds = [];
     this.errorRaised = false;
-    this.reading = false;
+    this.reader = undefined;
     this.begin = undefined;
     this.termination = undefined;
     this.error = undefined;
@@ -772,7 +782,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
 
   /**
    * Calls the listener of `event`. A listener that throws is logged and the
-   * session goes on: an error in the app never fails the session.
+   * session goes on: an error in the app never fails the session. An `error`
+   * listener observes the session's error, so `close()` does not throw it
+   * again.
    */
   private emit<E extends TextToSpeechSessionEvents>(
     event: E,
@@ -783,6 +795,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           ...args: Parameters<NonNullable<TextToSpeechSessionListeners[E]>>
         ) => void)
       | undefined;
+    if (event === "error" && listener) this.errorRaised = true;
     try {
       listener?.(...args);
     } catch (error) {
@@ -808,7 +821,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * `audio()` iteration already running, so it still ends.
    */
   private enqueue(item: PullItem) {
-    if (this.listeners.audio && (item.kind === "audio" || !this.reading)) {
+    if (this.listeners.audio && (item.kind === "audio" || !this.reader)) {
       return;
     }
     this.queue.push(item);
@@ -965,7 +978,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         "audio goes to the registered audio listener; pull with audio() or speak() only without one",
       );
     }
-    if (this.reading) {
+    if (this.reader) {
       throw new Error(
         "one audio() iteration at a time: requests are served in order, so read them in order",
       );
@@ -1016,16 +1029,20 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * request ends at once, even one waiting for its next chunk. Audio of a
    * cancelled request that the API sent before it read the `Cancel` can
    * still arrive; neither an `audio()` iteration nor the `audio` listener
-   * receives it. A cancel the session refuses (after `close()`, or once the
-   * connection is lost) changes nothing: the iterations go on to their own end.
+   * receives it. The next reply can follow in the same tick, with `speak()`
+   * or `audio()`, also while the app still holds a chunk of the cancelled
+   * one. A cancel the session refuses (after `close()`, or once the connection
+   * is lost) changes nothing: the iterations go on to their own end.
    */
   cancel(): number {
     this.send({ type: "Cancel" });
     const cancelId = this.nextFlushId++;
     this.cancelIds.push(cancelId);
     this.queue.cancelledBefore = Math.max(this.queue.cancelledBefore, cancelId);
-    // A reader waiting for a frame reads a request this cancel retired (no
-    // reader's id is past the cancel's), so it ends now.
+    // The reader reads a request this cancel retired (no reader's id is past
+    // the cancel's), so it takes nothing more from the queue: it ends now if
+    // it waits for a frame, else when its app asks for the next chunk.
+    this.reader = undefined;
     this.queue.wake();
     return cancelId;
   }
@@ -1085,8 +1102,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * first `generate()` and read while text is still being sent. Requests
    * are served in order, so read each one once, in order, one iteration at
    * a time. Audio is queued for pulling only while no `audio` listener is
-   * registered. The iteration rejects with a `TextToSpeechError` if the
-   * session fails before the request completes.
+   * registered. An iteration can read at playback pace: the audio that
+   * arrives meanwhile waits in memory, about 48 KB per second of 24 kHz
+   * `pcm_s16le`. Only while nothing has read the session's audio is the
+   * oldest dropped, with a warning, once about 160 seconds wait. The
+   * iteration rejects with a `TextToSpeechError` if the session fails before
+   * the request completes.
    * @throws Error if the session was never connected; and, without
    * `flushId`, once the session has ended with nothing queued for the text
    * being written, since it can no longer be flushed on that connection.
@@ -1128,14 +1149,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     connection: PullQueue,
     flushId: number,
   ): AsyncGenerator<Uint8Array, void, undefined> {
+    connection.wasRead = true;
     // After a reconnect the reader stays on its own connection, which drains
     // to its `closed` item, and leaves the new connection's readers alone.
     const current = this.queue === connection;
+    const reader = {};
     if (current) {
+      // Cancelled before its first read: it has nothing to read, so it need
+      // not wait for the iteration that runs now.
+      if (flushId <= connection.cancelledBefore) return;
       this.checkPullable();
       // Another iterator may have read past this request since audio().
       this.checkUnread(connection, flushId);
-      this.reading = true;
+      this.reader = reader;
     }
     try {
       for (;;) {
@@ -1174,7 +1200,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         }
       }
     } finally {
-      if (current && this.queue === connection) this.reading = false;
+      // Another iteration may have started since a cancel() or a reconnect.
+      if (this.reader === reader) this.reader = undefined;
     }
   }
 
@@ -1194,8 +1221,9 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * @param terminateTimeout - Milliseconds without a message from the API
    * after which the wait stops; `0` waits indefinitely. Defaults to the
    * session's `terminateTimeout`, else 35 000.
-   * @throws TextToSpeechError the session's error, when nothing else surfaced
-   * it; only the first call throws it.
+   * @throws TextToSpeechError the session's error, when nothing else reported
+   * it: not `connect()`, an `audio()` iteration, a send or the `error`
+   * listener. Only the first call throws it.
    */
   close(
     waitForTermination = true,
