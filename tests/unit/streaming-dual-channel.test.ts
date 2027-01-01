@@ -269,6 +269,33 @@ describe("StreamingTranscriber dual-channel mixing and VAD", () => {
     expect(second.byteLength).toBe(800 * 2);
   });
 
+  it("zero-pads the shorter channel on final close so the longer tail is sent", async () => {
+    rt.sendAudio(loudPcm(1600), { channel: "mic" });
+    rt.sendAudio(silentPcm(800), { channel: "system" });
+    const first = (await server.nextMessage) as ArrayBuffer;
+    expect(first.byteLength).toBe(800 * 2);
+
+    const closePromise = rt.close();
+    const tail = (await server.nextMessage) as ArrayBuffer;
+    const mixed = new Int16Array(tail);
+    expect(mixed.length).toBe(800);
+    expect(mixed[0]).toBe(10_000);
+    expect(mixed[799]).toBe(-10_000);
+    server.send(JSON.stringify(sessionTerminatedMessage));
+    await closePromise;
+    await server.closed;
+    WS.clean();
+
+    server = new WS(websocketBaseUrl);
+    rt = new StreamingTranscriber({
+      websocketBaseUrl,
+      token: "t",
+      sampleRate: 16_000,
+      speechModel: "u3-rt-pro",
+    });
+    await connect(rt, server);
+  });
+
   it("aggregates samples across sendAudio calls into a single VAD frame", () => {
     const vadFrames: VadFrame[] = [];
     rt.on("vad", (f) => vadFrames.push(f));

@@ -1021,8 +1021,11 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     // Without the cap a single message could exceed the server's 1000 ms input
     // duration limit and be rejected with code 3007.
     for (;;) {
-      let mixLen = Infinity;
-      for (const b of bufs) if (b.length < mixLen) mixLen = b.length;
+      let mixLen = force ? 0 : Infinity;
+      for (const b of bufs) {
+        if (force) mixLen = Math.max(mixLen, b.length);
+        else mixLen = Math.min(mixLen, b.length);
+      }
       if (!Number.isFinite(mixLen) || mixLen === 0) return;
       // The streaming server rejects audio messages shorter than 50 ms with
       // `Input Duration Error`. Wait until both per-channel buffers have at
@@ -1034,11 +1037,13 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       const out = new Int16Array(mixLen);
       for (let i = 0; i < mixLen; i++) {
         let sum = 0;
-        for (let c = 0; c < divisor; c++) sum += bufs[c][i];
+        for (let c = 0; c < divisor; c++) {
+          if (i < bufs[c].length) sum += bufs[c][i];
+        }
         const avg = Math.round(sum / divisor);
         out[i] = avg < -32768 ? -32768 : avg > 32767 ? 32767 : avg;
       }
-      for (const b of bufs) b.splice(0, mixLen);
+      for (const b of bufs) b.splice(0, Math.min(mixLen, b.length));
       try {
         this.send(out.buffer);
       } catch (err) {
