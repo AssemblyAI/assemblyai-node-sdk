@@ -392,6 +392,12 @@ export type TtsCancelledEvent = {
   type: "Cancelled";
   /** Audio streamed for the cancelled request before it stopped. */
   audio_duration_seconds: number;
+  /**
+   * The session's billed characters through this `Cancel`: a running total for
+   * the session, not a count for the cancelled request. The last total is in
+   * `TtsTerminationEvent`. `undefined` when the API does not report it.
+   */
+  total_input_char_length?: number;
 };
 
 /** The session's summary, after `Terminate`. */
