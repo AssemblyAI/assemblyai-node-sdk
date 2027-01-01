@@ -86,6 +86,8 @@ Most server-side JavaScript runtimes include a compatibility layer with Node.js.
 Our SDK is developed for Node.js, which makes it compatible with other runtimes through their compatibility layer.
 The bugs in these compatibility layers may introduce issues in our SDK.
 
+On Cloudflare Workers, `StreamingTranscriber` and `TextToSpeechSession` open their WebSocket with `fetch`, so they take the API key there as on Node.js.
+
 ## Report issues
 
 If you find any (undocumented) bugs when using the SDK, [submit a GitHub issue](https://github.com/AssemblyAI/assemblyai-node-sdk). We'll try to fix it or at least document the compatibility issue.

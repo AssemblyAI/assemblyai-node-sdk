@@ -144,6 +144,31 @@ describe("utils", () => {
     expect(userAgent).not.toContain("runtime_env=");
   });
 
+  it("should load where process has no versions, as on Cloudflare Workers", () => {
+    const { process } = globalThis;
+    let userAgent = "";
+    try {
+      Object.defineProperty(globalThis, "process", {
+        configurable: true,
+        value: { env: {} },
+      });
+      jest.isolateModules(() => {
+        const { buildUserAgent: isolatedBuildUserAgent } = jest.requireActual<
+          typeof import("../../src/utils/userAgent")
+        >("../../src/utils/userAgent");
+        userAgent = isolatedBuildUserAgent({});
+      });
+    } finally {
+      Object.defineProperty(globalThis, "process", {
+        configurable: true,
+        writable: true,
+        value: process,
+      });
+    }
+    expect(userAgent).toContain("sdk=JavaScript/__SDK_VERSION__");
+    expect(userAgent).not.toContain("runtime_env=");
+  });
+
   it("should make request with user agent", async () => {
     fetchMock.enableMocks();
     fetchMock.resetMocks();

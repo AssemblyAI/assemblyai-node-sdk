@@ -53,6 +53,7 @@
       "default": "./src/polyfills/streams/index.ts"
     },
     "#websocket": {
+      "workerd": "./src/polyfills/websocket/workerd.ts",
       "browser": "./src/polyfills/websocket/browser.ts",
       "node": "./src/polyfills/websocket/default.ts",
       "default": "./src/polyfills/websocket/default.ts"

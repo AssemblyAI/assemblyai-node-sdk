@@ -31,7 +31,8 @@ declare const Deno:
 
 const isDeno = typeof Deno !== "undefined";
 
-if (typeof process !== "undefined" && !isDeno) {
+// Cloudflare Workers can have a `process` without `versions`.
+if (typeof process !== "undefined" && process.versions && !isDeno) {
   if (process.versions.node && defaultUserAgentString.indexOf("Node") === -1) {
     defaultUserAgent.runtime_env = {
       name: "Node",
