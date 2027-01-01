@@ -46,22 +46,35 @@ export type SendAudioOptions = {
 
 /**
  * View any `AudioData` (ArrayBuffer / ArrayBufferView / typed array) as a
- * little-endian Int16 sample sequence without copying. Callers must guarantee
- * the underlying byte length is even.
+ * little-endian Int16 sample sequence, without copying where possible.
+ * @param audio - One chunk of audio.
+ * @param odd - The first byte of a sample that the previous chunk ended in, if
+ * it did.
+ * @returns The whole samples, and the byte left over at the end, if any.
  */
-function toInt16View(audio: AudioData): Int16Array {
-  // AudioData is ArrayBufferLike per the public type, but in practice callers
-  // pass ArrayBuffer or a typed-array view. Handle both without copying.
-  if (audio instanceof Int16Array) return audio;
-  if (ArrayBuffer.isView(audio)) {
-    const view = audio as ArrayBufferView;
-    return new Int16Array(
-      view.buffer,
-      view.byteOffset,
-      Math.floor(view.byteLength / 2),
-    );
+function toInt16Samples(
+  audio: AudioData,
+  odd?: number,
+): { samples: Int16Array; odd?: number } {
+  let bytes = ArrayBuffer.isView(audio)
+    ? new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength)
+    : new Uint8Array(audio);
+  if (odd !== undefined) {
+    const joined = new Uint8Array(bytes.length + 1);
+    joined[0] = odd;
+    joined.set(bytes, 1);
+    bytes = joined;
+  } else if (bytes.byteOffset % 2 !== 0) {
+    // An Int16Array can only start at an even offset. A Buffer cut out of a
+    // larger one, such as a message received from another WebSocket, can start
+    // at any.
+    bytes = new Uint8Array(bytes);
   }
-  return new Int16Array(audio as ArrayBuffer);
+  const { length } = bytes;
+  return {
+    samples: new Int16Array(bytes.buffer, bytes.byteOffset, length >> 1),
+    odd: length % 2 === 1 ? bytes[length - 1] : undefined,
+  };
 }
 
 const defaultStreamingUrl = "wss://streaming.assemblyai.com/v3/ws";
@@ -229,6 +242,20 @@ const MAX_CHUNK_MS = 200;
  */
 const MIN_CHUNK_MS = 50;
 
+/**
+ * How late a channel's audio may be, in milliseconds, before the mixer goes on
+ * with silence in its place. An input can stop while the other one goes on (a
+ * loopback device with nothing playing, a caller who has not joined yet), and
+ * waiting for it would hold the other channel's audio back without end.
+ */
+const MAX_CHANNEL_DELAY_MS = 500;
+
+/**
+ * How long a channel must lack audio, in milliseconds, before the audio counts
+ * as lost. Longer than the chunks an input delivers.
+ */
+const LOST_AUDIO_AFTER_MS = 5000;
+
 type BufferLike =
   | string
   | Buffer
@@ -263,6 +290,16 @@ export class StreamingTranscriber {
   private channelNames?: string[];
   private channelBuffers?: Map<string, number[]>;
   private channelSamplesReceived?: Map<string, number>;
+  /** The first byte of a sample cut in half by the end of a chunk. */
+  private channelOddByte = new Map<string, number | undefined>();
+  /** Until when each channel's audio lasts, if it plays as it arrives. */
+  private channelDueAt = new Map<string, number>();
+  /** Channels that stopped delivering and are mixed as silence. */
+  private stoppedChannels = new Set<string>();
+  /** Milliseconds of silence mixed in for a channel, whose audio may be late. */
+  private channelSilenceMs = new Map<string, number>();
+  /** Since when a channel lacks audio, and the least it lacked since then. */
+  private channelLack = new Map<string, { since: number; ms: number }>();
   private channelVadFloatBuffers?: Map<string, Float32Array>;
   private channelVadBufferIdx?: Map<string, number>;
   private channelVads?: Map<string, VadDetector>;
@@ -971,7 +1008,14 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   private ingestChannelAudio(name: string, audio: AudioData) {
-    const samples = toInt16View(audio);
+    if (audio.byteLength === 0) return;
+    const isFirst = !this.flushTimer;
+    if (isFirst) this.startFlushTimer();
+    const { samples, odd } = toInt16Samples(
+      audio,
+      this.channelOddByte.get(name),
+    );
+    this.channelOddByte.set(name, odd);
     const buf = this.channelBuffers!.get(name)!;
     const vadBuf = this.channelVadFloatBuffers!.get(name)!;
     let vadIdx = this.channelVadBufferIdx!.get(name)!;
@@ -1002,13 +1046,131 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     this.channelVadBufferIdx!.set(name, vadIdx);
     this.channelSamplesReceived!.set(name, received);
 
-    if (!this.flushTimer) this.startFlushTimer();
+    this.stoppedChannels.delete(name);
+    // The other channel's first chunk can be as far away as this one is long.
+    for (const heard of isFirst ? this.channelNames! : [name]) {
+      this.channelDueAt.set(
+        heard,
+        Math.max(this.channelDueAt.get(heard)!, Date.now()) +
+          (samples.length / sampleRate) * 1000,
+      );
+    }
   }
 
+  /** Runs from the first audio of a session on. */
   private startFlushTimer() {
+    this.channelOddByte.clear();
+    this.stoppedChannels.clear();
+    this.channelLack.clear();
+    for (const name of this.channelNames!) {
+      this.channelDueAt.set(name, Date.now());
+      this.channelSilenceMs.set(name, 0);
+    }
     this.flushTimer = setInterval(
       () => this.flushMix(),
       this.attributionParams!.flushIntervalMs,
+    );
+  }
+
+  /**
+   * Puts silence in the place of a channel that stopped delivering, as time
+   * passes, so that the other one keeps flowing. If the missing audio arrives
+   * after all, in one burst, the other channel gets as much silence, and both
+   * are level again.
+   * @param force - Level the channels now: nothing more is coming.
+   */
+  private fillStoppedChannels(force: boolean) {
+    const samplesPerMs = this.params.sampleRate! / 1000;
+    const [first, second] = this.channelNames!;
+    for (const [name, other] of [
+      [first, second],
+      [second, first],
+    ]) {
+      const behindMs =
+        (this.channelBuffers!.get(other)!.length -
+          this.channelBuffers!.get(name)!.length) /
+        samplesPerMs;
+      const now = Date.now();
+      // The other channel can be ahead of time, as a recording sent at once is.
+      const lackMs =
+        behindMs - Math.max(0, this.channelDueAt.get(other)! - now);
+      const lostMs = this.lostAudioMs(name, lackMs, now);
+      if (behindMs <= 0) continue;
+      const fill = (ms: number) =>
+        this.addSilence(name, Math.round(ms * samplesPerMs));
+      if (force) {
+        fill(behindMs);
+        continue;
+      }
+
+      const dueAt = this.channelDueAt.get(name)!;
+      const lateMs = now - dueAt;
+      if (behindMs >= MAX_CHANNEL_DELAY_MS && lateMs >= MAX_CHANNEL_DELAY_MS) {
+        this.stoppedChannels.add(name);
+      }
+      if (this.stoppedChannels.has(name)) {
+        // Ahead of time by the allowed delay, so that the chunks of the other
+        // channel do not wait.
+        const ms = Math.min(
+          behindMs,
+          Math.max(0, lackMs + MAX_CHANNEL_DELAY_MS),
+        );
+        fill(ms);
+        this.channelDueAt.set(
+          name,
+          Math.min(dueAt + ms, now + MAX_CHANNEL_DELAY_MS),
+        );
+        this.channelSilenceMs.set(name, this.channelSilenceMs.get(name)! + ms);
+        continue;
+      }
+      if (lostMs > 0) {
+        fill(lostMs);
+        this.channelSilenceMs.set(
+          name,
+          this.channelSilenceMs.get(name)! + lostMs,
+        );
+        continue;
+      }
+
+      // The other channel's late audio puts this one behind. A channel that is
+      // late itself is behind too, but its own audio is still to come.
+      const silenceMs = this.channelSilenceMs.get(other)!;
+      if (
+        behindMs - Math.max(0, lateMs) >= MAX_CHANNEL_DELAY_MS &&
+        silenceMs > 0
+      ) {
+        const ms = Math.min(behindMs, silenceMs);
+        fill(ms);
+        this.channelDueAt.set(other, this.channelDueAt.get(other)! - ms);
+        this.channelSilenceMs.set(other, silenceMs - ms);
+      }
+    }
+  }
+
+  /**
+   * The audio a channel lost in pauses that were each too short to count as a
+   * stop, and that together hold the other channel's audio back: the least it
+   * lacked for LOST_AUDIO_AFTER_MS.
+   */
+  private lostAudioMs(name: string, lackMs: number, now: number): number {
+    if (lackMs < MAX_CHANNEL_DELAY_MS) {
+      this.channelLack.delete(name);
+      return 0;
+    }
+    const lack = this.channelLack.get(name) ?? { since: now, ms: lackMs };
+    lack.ms = Math.min(lack.ms, lackMs);
+    this.channelLack.set(name, lack);
+    if (now - lack.since < LOST_AUDIO_AFTER_MS) return 0;
+    this.channelLack.delete(name);
+    return lack.ms;
+  }
+
+  private addSilence(name: string, samples: number) {
+    const buf = this.channelBuffers!.get(name)!;
+    for (let i = 0; i < samples; i++) buf.push(0);
+    this.channelSamplesReceived!.set(
+      name,
+      this.channelSamplesReceived!.get(name)! + samples,
     );
   }
 
@@ -1016,6 +1178,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     if (!this.channelNames || !this.channelBuffers) return;
     const bufs = this.channelNames.map((n) => this.channelBuffers!.get(n)!);
     const divisor = bufs.length;
+    this.fillStoppedChannels(force);
     // Loop so a backlog (e.g. accumulated while a browser tab was throttled in
     // the background) drains as multiple sends, each capped at MAX_CHUNK_MS.
     // Without the cap a single message could exceed the server's 1000 ms input

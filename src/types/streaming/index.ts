@@ -192,6 +192,10 @@ export type StreamingTranscriberParams = {
    * sent to the server, and emitted `TurnEvent`s are enriched with `channel` and
    * per-word `channel` attribution.
    *
+   * Send both channels in real time. One that delivers nothing for 500 ms is
+   * mixed as silence until it goes on, so an input can stop while the other one
+   * is transcribed.
+   *
    * Must contain exactly 2 entries with unique names. The names are echoed back in
    * `TurnEvent.channel` / `words[i].channel`.
    *
