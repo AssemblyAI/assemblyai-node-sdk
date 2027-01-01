@@ -26,8 +26,10 @@ import {
   TerminationEvent,
 } from "../..";
 import type { VadDetector, VadFrame } from "../../types/streaming/dual-channel";
+import { AudioFramer } from "./audio-framer";
 import { EnergyVad } from "./energy-vad";
 import { attributeTurn, rollUpTurnChannel, VadTimeline } from "./label-mapper";
+import { SAMPLE_BYTES } from "../../utils/pcm";
 import {
   StreamingError,
   StreamingErrorMessages,
@@ -928,14 +930,34 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   /**
-   * Returns a WritableStream that pumps PCM chunks into `sendAudio`. Single-channel
+   * Returns a WritableStream that pumps audio chunks into `sendAudio`. Single-channel
    * only — in dual-channel mode use `sendAudio(pcm, { channel })` directly, since
    * `WritableStream` has no place to carry a channel tag.
+   *
+   * PCM and mu-law chunks can have any size, such as the 64 KB of a file stream
+   * or the 128 samples of an AudioWorklet: they are split and joined into
+   * messages the API accepts (20 to 1000 ms).
    */
   stream(): WritableStream<AudioData> {
+    const { encoding = "pcm_s16le", sampleRate } = this.params;
+    const sampleBytes = SAMPLE_BYTES[encoding];
+    // The size of compressed audio does not give its duration.
+    const framer =
+      sampleBytes && sampleRate
+        ? new AudioFramer(sampleBytes, sampleRate)
+        : undefined;
     return new WritableStream<AudioData>({
       write: (chunk: AudioData) => {
-        this.sendAudio(chunk);
+        for (const message of framer?.push(chunk) ?? [chunk]) {
+          this.sendAudio(message);
+        }
+      },
+      close: () => {
+        const { socket } = this;
+        // A session that is already over has no use for the rest.
+        if (!socket || socket.readyState !== socket.OPEN) return;
+        const rest = framer?.end();
+        if (rest) this.sendAudio(rest);
       },
     });
   }
