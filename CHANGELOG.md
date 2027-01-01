@@ -6,6 +6,14 @@
 
 ## [4.45.1]
 
+- Fix `TextToSpeechSession` dropping audio of a long reply that is played at normal speed while it is read
+- Fix `speak()` and `audio()` throwing right after `cancel()` while the loop of the cancelled reply had not ended
+- `TextToSpeechSession.close()` no longer throws an error that the `error` listener received
+- `TextToSpeechSession` notices a connection that died without being closed: on Node.js, Deno and Bun it pings the API every 10 seconds and ends with a retryable 1006 after 20 to 30 seconds without an answer
+- Fix a Text-to-Speech `timeout` or `connectTimeout` of `0` or `Infinity` failing at once: both now mean no limit
+- Fix `StreamingTranscriber` and `TextToSpeechSession` on Cloudflare Workers, where no session could open
+- Fix the SDK not loading on Cloudflare Workers where `process` has no `versions` (#73)
+- Fix `client.tts.createTemporaryToken()` waiting up to 300 seconds for an answer that never comes: it now gives up after 30 seconds, and takes `timeout` (milliseconds, `0` for no limit) and `signal` like `synthesize()` and `stream()`
 - Rename the word timings setting of a Text-to-Speech session to the API's current name: the session option `wordTimestamps` (sent as `word_timestamps`), the `wordTimestamps` event and its type `TtsWordTimestampsEvent` (`type: "WordTimestamps"`, with the same `flush_id`, `audio_start_ms` and `words` as before). The session now always sends `word_timestamps`, never `word_boundaries`, so the API answers with `WordTimestamps` frames and with the `word_timestamps` and `word_timestamps_requested` keys in `Begin.configuration`. Word timings stay off unless asked for. `wordBoundaries`, the `wordBoundaries` event and `TtsWordBoundariesEvent` are deprecated and keep working: the option is sent as `word_timestamps`, a `wordBoundaries` listener receives every word timings event with `type: "WordBoundaries"`, and `Begin.configuration` carries the word timings keys under both names. `wordTimestamps` and `wordBoundaries` with different values throw when the session is created. A session still reads the `WordBoundaries` frames and the earlier `Begin` keys of an API that predates `word_timestamps`. The snake_case warning now also names `word_timestamps`, and points `word_boundaries` at `wordTimestamps`
 
 ## [4.45.0]
