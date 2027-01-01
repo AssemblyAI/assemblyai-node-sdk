@@ -7,10 +7,11 @@ export type LabelMapperParams = {
 };
 
 /**
- * Append-only ring buffer of VAD frames in stream-relative ms order.
- * `pushFrame` is O(1) amortized; `framesInWindow` is O(n) over kept frames,
- * which is fine for the per-word lookups we do (a 30 s window at 50 frames/s
- * per channel × 2 channels = 3000 entries, scanned once per word).
+ * Timestamp-ordered ring buffer of VAD frames.
+ * `pushFrame` inserts in timestamp order because channel chunks can arrive
+ * out of order; `framesInWindow` is O(n) over kept frames, which is fine for
+ * the per-word lookups we do (a 30 s window at 50 frames/s per channel × 2
+ * channels = 3000 entries, scanned once per word).
  *
  * Runtime-agnostic — no DOM or Web Audio dependencies.
  */
@@ -21,8 +22,12 @@ export class VadTimeline {
   constructor(private readonly windowMs: number) {}
 
   pushFrame(frame: VadFrame): void {
-    this.frames.push(frame);
-    const cutoff = frame.ts - this.windowMs;
+    let index = this.frames.length;
+    while (index > this.head && this.frames[index - 1].ts > frame.ts) {
+      index--;
+    }
+    this.frames.splice(index, 0, frame);
+    const cutoff = this.frames[this.frames.length - 1].ts - this.windowMs;
     while (
       this.head < this.frames.length &&
       this.frames[this.head].ts < cutoff
