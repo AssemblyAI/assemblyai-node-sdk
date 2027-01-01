@@ -34,6 +34,7 @@ import {
   StreamingErrorType,
 } from "../../utils/errors";
 import { StreamingErrorTypeCodes } from "../../utils/errors/streaming";
+import { startTimeout } from "../../utils/timeout";
 
 /**
  * Options for `sendAudio`. In dual-channel mode (when `channels` is configured
@@ -67,7 +68,11 @@ function toInt16View(audio: AudioData): Int16Array {
 const defaultStreamingUrl = "wss://streaming.assemblyai.com/v3/ws";
 const terminateSessionMessage = `{"type":"Terminate"}`;
 
-const DEFAULT_CONNECT_TIMEOUT_MS = 1000;
+/**
+ * The handshake takes about four network round trips (TCP, TLS, the WebSocket
+ * upgrade, `Begin`), so this allows for a caller 500 ms away from the server.
+ */
+const DEFAULT_CONNECT_TIMEOUT_MS = 3000;
 
 type UpdateConfigurationField = Exclude<
   keyof StreamingUpdateConfiguration,
@@ -202,12 +207,19 @@ const NON_RETRYABLE_CLOSE_CODES = new Set<number>([
   StreamingErrorType.InsufficientFunds,
   StreamingErrorType.FreeTierUser,
   StreamingErrorType.BadSchema,
+  StreamingErrorType.InputValidationError,
 ]);
+
+/** The close code of a session the server refuses to open. */
+const POLICY_VIOLATION = 1008;
 
 /** Error from a single connection attempt, tagged for retry handling. */
 type ConnectionAttemptError = Error & { code?: number; retryable: boolean };
 
-function isRetryableCloseCode(code: number): boolean {
+function isRetryableCloseCode(code: number, reason: string): boolean {
+  // A key that is not valid and too many concurrent sessions are refused with
+  // the same code, and only the second passes with time.
+  if (code === POLICY_VIOLATION) return /too many/i.test(reason);
   return code !== 1000 && !NON_RETRYABLE_CLOSE_CODES.has(code);
 }
 
@@ -678,7 +690,7 @@ export class StreamingTranscriber {
    * Open the streaming session.
    *
    * Resolves with the server's `Begin` event once the handshake completes. A
-   * single attempt is bounded by `connectTimeout` (default 1000ms); transient
+   * single attempt is bounded by `connectTimeout` (default 3000ms); transient
    * failures (timeout, network drop, unexpected close) are retried up to
    * `maxConnectionRetries` times (default 2), waiting `connectionRetryDelay`
    * (default 500ms) between attempts. Permanent failures (auth, insufficient
@@ -751,7 +763,7 @@ export class StreamingTranscriber {
       };
 
       if (timeoutMs > 0) {
-        timer = setTimeout(() => {
+        timer = startTimeout(() => {
           const err = new StreamingError(
             `Streaming connection timed out after ${timeoutMs}ms`,
           ) as ConnectionAttemptError;
@@ -792,7 +804,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             reason || `Streaming connection closed (code=${code})`,
           ) as ConnectionAttemptError;
           err.code = code;
-          err.retryable = isRetryableCloseCode(code);
+          err.retryable = isRetryableCloseCode(code, err.message);
           failAttempt(err);
           return;
         }
@@ -835,7 +847,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           if (!settled) {
             const attemptErr = err as ConnectionAttemptError;
             attemptErr.retryable =
-              err.code === undefined ? true : isRetryableCloseCode(err.code);
+              err.code === undefined ||
+              isRetryableCloseCode(err.code, err.message);
             failAttempt(attemptErr);
             return;
           }
@@ -919,6 +932,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         // Keep a sink attached; the failure is already reported through the
         // rejected connect() promise.
         this.socket.onerror = () => {};
+      } else {
+        // A browser reports the abort later, with an `error` and a `close`
+        // event that would reach the application's listeners.
+        this.socket.onmessage = null;
+        this.socket.onerror = null;
+        this.socket.onclose = null;
       }
       this.socket.close();
     } catch {
