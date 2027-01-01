@@ -12,17 +12,17 @@ npm install assemblyai
 import { AssemblyAI } from "assemblyai";
 
 const client = new AssemblyAI({
-  apiKey: process.env.ASSEMBLYAI_API_KEY,
+  apiKey: process.env.ASSEMBLYAI_API_KEY!,
 });
 
 const transcript = await client.transcripts.transcribe({
   audio: "https://assembly.ai/wildfires.mp3",
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   speaker_labels: true,
 });
 
 console.log(transcript.text);
-for (const utterance of transcript.utterances) {
+for (const utterance of transcript.utterances!) {
   console.log(`Speaker ${utterance.speaker}: ${utterance.text}`);
 }
 ```
@@ -67,6 +67,7 @@ const client = new AssemblyAI({
 ```typescript
 const transcript = await client.transcripts.transcribe({
   audio: "./recording.mp3",
+  speech_models: ["assemblyai-stt-3-7"],
 });
 ```
 
@@ -75,11 +76,10 @@ const transcript = await client.transcripts.transcribe({
 ```typescript
 const transcript = await client.transcripts.transcribe({
   audio: audioUrl,
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   speaker_labels: true,
   sentiment_analysis: true,
   entity_detection: true,
-  auto_chapters: true,
   language_detection: true,
 });
 ```
@@ -88,12 +88,12 @@ const transcript = await client.transcripts.transcribe({
 
 ```typescript
 const transcriber = client.streaming.transcriber({
-  speechModel: "universal-3-5-pro",
+  speechModel: "assemblyai-stt-3-7-realtime-agent", // voice agents; use "assemblyai-stt-3-7-realtime" for live meetings and captions
   sampleRate: 16_000,
 });
 
 transcriber.on("turn", (turn) => {
-  console.log(turn.text);
+  console.log(turn.transcript);
 });
 
 await transcriber.connect();
@@ -101,7 +101,7 @@ await transcriber.connect();
 await transcriber.close();
 ```
 
-For voice agents, `agentContext` (the agent's last reply, U3Pro only) is settable
+For voice agents, `agentContext` (the agent's last reply) is settable
 at connect time and updatable mid-stream after each agent turn:
 `transcriber.updateConfiguration({ agent_context: "..." })`.
 
@@ -151,7 +151,7 @@ const systemStream = await navigator.mediaDevices.getDisplayMedia({
 });
 
 const transcriber = client.streaming.transcriber({
-  speechModel: "universal-3-5-pro",
+  speechModel: "assemblyai-stt-3-7-realtime",
   sampleRate: 16_000,
   speakerLabels: true,
   channels: [{ name: "mic" }, { name: "system" }],
@@ -178,7 +178,7 @@ push tagged PCM directly:
 
 ```typescript
 const transcriber = client.streaming.transcriber({
-  speechModel: "universal-3-5-pro",
+  speechModel: "assemblyai-stt-3-7-realtime",
   sampleRate: 16_000,
   channels: [{ name: "mic" }, { name: "system" }],
 });
@@ -214,7 +214,9 @@ audio-intelligence features (speaker labels, chapters, sentiment, …) the sync 
 doesn't expose. This is the Node counterpart of the Python SDK's `SyncTranscriber`.
 
 ```typescript
-const result = await client.sync.transcribe("./call.wav");
+const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
+});
 console.log(result.text, result.session_id);
 for (const w of result.words) {
   console.log(w.text, w.confidence); // w.start/w.end need timestamps: true (see below)
@@ -229,6 +231,7 @@ a Blob/File, or a readable stream. **Not** a URL — pass a path/bytes or use
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
   prompt: "Transcribe verbatim. Preserve disfluencies.", // max 6000 chars, rejected over
   keyterms_prompt: ["AssemblyAI", "Lemur", "U3-Pro"], // max 100 terms, 8000 chars total, rejected over
   language_codes: ["es"], // or e.g. ["en", "es"] for multilingual; defaults to English; ignored when prompt is set
@@ -248,7 +251,10 @@ sv, no, da, fi, hi, vi, ar, he, ja, ur, zh, ko, ca, gl, ru, ro, et, fa, yue, af,
 timings at a small latency cost:
 
 ```typescript
-const result = await client.sync.transcribe("./call.wav", { timestamps: true });
+const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
+  timestamps: true,
+});
 for (const w of result.words) {
   console.log(w.text, w.start, w.end); // milliseconds
 }
@@ -259,13 +265,15 @@ Setting either field routes the audio as `audio/pcm`, and both must be present:
 
 ```typescript
 const result = await client.sync.transcribe(rawPcmBytes, {
+  model: "universal-3-6-pro",
   sample_rate: 16000,
   channels: 1,
 });
 ```
 
-**Model**: `config.model` defaults to `"universal-3-5-pro"` and is sent as the
-`X-AAI-Model` routing header — never in the request body.
+**Model**: set `config.model` to `"universal-3-6-pro"`. It is sent as the
+`X-AAI-Model` routing header — never in the request body. When unset, the SDK sends
+`"universal-3-5-pro"`, which is retired on the sync API and routed to `"universal-3-6-pro"`.
 
 **Errors**: failures throw `SyncTranscriptError` with `.status`, a
 machine-readable `.errorCode` (snake_cased problem-details title: `bad_audio`,
@@ -275,7 +283,7 @@ mono/stereo, sample rate ∈ {8000, 16000, 22050, 24000, 32000, 44100, 48000}.
 
 **Pre-warming**: the sync API is one request/response, so a `transcribe()` that
 connects on demand pays the full DNS + TCP + TLS handshake on the critical path.
-Call `await client.sync.warm()` as soon as you know audio is coming (e.g. while
+Call `await client.sync.warm({ model: "universal-3-6-pro" })` as soon as you know audio is coming (e.g. while
 it is still being recorded); it returns `true` once the socket is open, `false` on
 a transport failure. Call it shortly before `transcribe()` — the pooled connection
 idles out after a few seconds.
@@ -297,9 +305,13 @@ which returns words mid-utterance; a live upload returns one finished transcript
 ends.
 
 ```typescript
-await client.sync.warm(); // open the connection ahead of time (does not validate the key)
+await client.sync.warm({ model: "universal-3-6-pro" }); // open the connection ahead of time (does not validate the key)
 
-const session = client.sync.openLive({ sample_rate: 16_000, channels: 1 });
+const session = client.sync.openLive({
+  model: "universal-3-6-pro",
+  sample_rate: 16_000,
+  channels: 1,
+});
 
 mic.on("data", (chunk) => session.write(chunk));
 mic.on("end", () => session.close());
@@ -307,7 +319,7 @@ mic.on("end", () => session.close());
 const result = await session.result();
 console.log(result.text);
 // Or pull-style, from a stream that is still being written:
-// await client.sync.transcribeLive(recorder.stdout, { sample_rate: 16_000, channels: 1 });
+// await client.sync.transcribeLive(recorder.stdout, { model: "universal-3-6-pro", sample_rate: 16_000, channels: 1 });
 ```
 
 The win is overlapping the upload with the recording, so it needs audio that is genuinely still
@@ -318,7 +330,7 @@ through the upload rather than only at the end (a malformed key at once, a key t
 checks a few seconds in), and `warm()` opens the connection but does not validate the key.
 
 **Client-side timeout**: third argument, `SyncTranscribeOptions` — `{ timeout, signal }`, e.g.
-`client.sync.transcribe(audio, {}, { timeout: 30_000 })`. `timeout` (default 180 000 ms) is a
+`client.sync.transcribe(audio, { model: "universal-3-6-pro" }, { timeout: 30_000 })`. `timeout` (default 180 000 ms) is a
 total deadline from the start of the request, spanning the upload and the transcription — the
 same basis `transcribeLive()`/`openLive()` use via `SyncLiveOptions`. `signal` drops the request
 when aborted.
@@ -499,8 +511,10 @@ Gotchas: `stream()` gives up a body that sends no audio for `readTimeout` ms (30
 ## Important gotchas
 
 - **.transcribe() polls until complete** — use .submit() for fire-and-forget
-- **speech_models takes an array** with fallback ordering: ["universal-3-5-pro", "universal-2"]
-- **Streaming uses universal-3-5-pro** as the speech model
+- **Always name the model** — there is no `latest` alias, and the default when it is left out can depend on the account
+- **speech_models takes an array** — `["assemblyai-stt-3-7"]`; use `["assemblyai-stt-3-7", "universal-2"]` only for languages outside the 32 that `assemblyai-stt-3-7` supports
+- **Streaming speechModel is a string** — `"assemblyai-stt-3-7-realtime-agent"` for voice agents, `"assemblyai-stt-3-7-realtime"` for live meetings and captions. TypeScript needs SDK 4.43.4 or later for these names
+- **Sync uses `universal-3-6-pro`** — the `assemblyai-stt-3-7` names are not for `client.sync`
 - **Never expose API keys client-side** — use temporary auth tokens for browser streaming
 - **Sync timeout is a total deadline** — `transcribe()`, `transcribeLive()` and `openLive()` all default to a 180 s deadline spanning the whole request (upload plus transcription), and the sync API still caps audio at 120 s
 - **Dictation timeout is a total 300 s deadline** — `client.dictation` spans the upload, the transcription and the LLM pass in one deadline; the service caps audio at 120 s and accepts WAV or raw 16-bit PCM only

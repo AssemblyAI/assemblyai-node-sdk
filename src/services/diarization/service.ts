@@ -57,7 +57,10 @@ const defaultTimeoutMs = 630_000;
  *
  * @example
  * ```ts
- * const transcript = await client.sync.transcribe("./call.wav", { timestamps: true });
+ * const transcript = await client.sync.transcribe("./call.wav", {
+ *   model: "universal-3-6-pro",
+ *   timestamps: true,
+ * });
  * const { utterances } = await client.diarization.diarize({ audio: "./call.wav", transcript });
  * ```
  */

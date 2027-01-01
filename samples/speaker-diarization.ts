@@ -17,6 +17,7 @@ async function transcribeWithSpeakerDiarization() {
   // The model automatically detects the optimal number of speakers
   let transcript = await client.transcripts.transcribe({
     audio: "https://assemblyaiassets.com/audios/medical.mp3",
+    speech_models: ["assemblyai-stt-3-7"],
     speaker_labels: true,
   })
 
@@ -26,6 +27,7 @@ async function transcribeWithSpeakerDiarization() {
   // Still uses smart defaults but gives the model a hint about expected speakers
   transcript = await client.transcripts.transcribe({
     audio: "https://assemblyaiassets.com/audios/medical.mp3",
+    speech_models: ["assemblyai-stt-3-7"],
     speaker_labels: true,
     speakers_expected: 3,
   })
@@ -41,6 +43,7 @@ async function transcribeWithSpeakerDiarization() {
 
   transcript = await client.transcripts.transcribe({
     audio: "https://assemblyaiassets.com/audios/medical.mp3",
+    speech_models: ["assemblyai-stt-3-7"],
     speaker_labels: true,
     speaker_options: speakerOptions,
   })
@@ -50,6 +53,7 @@ async function transcribeWithSpeakerDiarization() {
   // Note: The following would be INVALID since speakers_expected and speaker_options are mutually exclusive:
   // transcript = await client.transcripts.transcribe({
   //   audio: "https://assemblyaiassets.com/audios/medical.mp3",
+  //   speech_models: ["assemblyai-stt-3-7"],
   //   speaker_labels: true,
   //   speakers_expected: 3, // ❌ Cannot use both
   //   speaker_options: { min_speakers_expected: 2 }, // ❌ Cannot use both
@@ -59,6 +63,7 @@ async function transcribeWithSpeakerDiarization() {
   // Use speaker_options when you need precise control over speaker detection
   transcript = await client.transcripts.transcribe({
     audio: "https://assemblyaiassets.com/audios/medical.mp3",
+    speech_models: ["assemblyai-stt-3-7"],
     speaker_labels: true,
     speaker_options: {
       min_speakers_expected: 1, // Handle solo speakers or presentations

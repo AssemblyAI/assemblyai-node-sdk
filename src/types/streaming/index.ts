@@ -131,7 +131,8 @@ export type StreamingTranscriberParams = {
    * languages by biasing output toward them on a per-token basis while still
    * allowing native code-switching among them. Pass the languages you expect
    * (e.g. `["en", "es"]`), or a single-element array (e.g. `["es"]`) for a
-   * monolingual session. Universal-3.5 Pro Streaming only.
+   * monolingual session. Supported on the `assemblyai-stt-3-7-realtime` models
+   * and `universal-3-6-pro`.
    */
   languageCodes?: string[];
   languageDetection?: boolean;
@@ -455,7 +456,8 @@ export type StreamingUpdateConfiguration = {
   /**
    * Steer transcription toward a set of languages mid-stream. Pass an empty
    * array (`[]`) to clear steering and restore the model's default
-   * multilingual code-switching. Universal-3.5 Pro Streaming only.
+   * multilingual code-switching. Supported on the `assemblyai-stt-3-7-realtime`
+   * models and `universal-3-6-pro`.
    */
   language_codes?: string[];
 };

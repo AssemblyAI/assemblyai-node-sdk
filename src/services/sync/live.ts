@@ -63,7 +63,11 @@ export function checkLiveInput(input: unknown): void {
  *
  * @example
  * ```ts
- * const session = client.sync.openLive({ sample_rate: 16000, channels: 1 });
+ * const session = client.sync.openLive({
+ *   model: "universal-3-6-pro",
+ *   sample_rate: 16000,
+ *   channels: 1,
+ * });
  * mic.on("data", (chunk) => session.write(chunk));
  * mic.on("end", () => session.close());
  * const { text } = await session.result();

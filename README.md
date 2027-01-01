@@ -114,6 +114,7 @@ Here's how you create a `StreamingTranscriber` object.
 const { StreamingTranscriber } = assemblyai;
 const transcriber = new StreamingTranscriber({
   token: "[GENERATE TEMPORARY AUTH TOKEN IN YOUR API]",
+  speechModel: "assemblyai-stt-3-7-realtime-agent",
   ...
 });
 ```
@@ -135,7 +136,7 @@ const audioFile = "https://assembly.ai/sports_injuries.mp3";
 
 const params = {
   audio: audioFile,
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   language_detection: true,
 };
 
@@ -150,6 +151,8 @@ run();
 > [!NOTE]
 > You can also pass a local file path, a stream, or a buffer as the `audio` property.
 
+`assemblyai-stt-3-7` supports [32 languages](https://www.assemblyai.com/docs/pre-recorded-audio/supported-languages). If your audio can be in a language outside that list, use `speech_models: ["assemblyai-stt-3-7", "universal-2"]`.
+
 `transcribe` queues a transcription job and polls it until the `status` is `completed` or `error`.
 
 If you don't want to wait until the transcript is ready, you can use `submit`:
@@ -157,7 +160,7 @@ If you don't want to wait until the transcript is ready, you can use `submit`:
 ```js
 let transcript = await client.transcripts.submit({
   audio: "https://assembly.ai/espn.m4a",
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   language_detection: true,
 });
 ```
@@ -173,7 +176,7 @@ When you create a transcript, you can either pass in a URL to an audio file or u
 // Upload a file via local path and transcribe
 let transcript = await client.transcripts.transcribe({
   audio: "./news.mp4",
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   language_detection: true,
 });
 ```
@@ -188,7 +191,7 @@ If you don't want to wait until the transcript is ready, you can use `submit`:
 ```js
 let transcript = await client.transcripts.submit({
   audio: "./news.mp4",
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   language_detection: true,
 });
 ```
@@ -212,7 +215,7 @@ const audioFile = "https://assembly.ai/wildfires.mp3";
 
 const params = {
   audio: audioFile,
-  speech_models: ["universal-3-5-pro", "universal-2"],
+  speech_models: ["assemblyai-stt-3-7"],
   language_detection: true,
   speaker_labels: true,
 };
@@ -328,7 +331,9 @@ for long-form audio, URLs, or the rich audio-intelligence features the sync API
 doesn't expose.
 
 ```typescript
-const result = await client.sync.transcribe("./call.wav");
+const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
+});
 console.log(result.text, result.session_id);
 ```
 
@@ -340,6 +345,7 @@ stream — but not a URL.
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
   prompt: "Transcribe verbatim. Preserve disfluencies.", // max 6000 chars
   keyterms_prompt: ["AssemblyAI", "Lemur"], // max 100 terms, 8000 chars total
   language_codes: ["es"], // or e.g. ["en", "es"] for multilingual; defaults to English
@@ -356,6 +362,7 @@ header.
 
 ```typescript
 const result = await client.sync.transcribe(rawPcmBytes, {
+  model: "universal-3-6-pro",
   sample_rate: 16_000,
   channels: 1,
 });
@@ -372,6 +379,7 @@ to get accurate per-word timings at a small latency cost.
 
 ```typescript
 const result = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
   timestamps: true,
 });
 for (const word of result.words) {
@@ -390,9 +398,11 @@ as soon as you know audio is coming — for example while it is still being
 recorded — so the next `transcribe()` reuses the open connection.
 
 ```typescript
-await client.sync.warm(); // fire as recording starts
+await client.sync.warm({ model: "universal-3-6-pro" }); // fire as recording starts
 const audio = await recordUntilDone();
-const result = await client.sync.transcribe(audio); // reuses the hot connection
+const result = await client.sync.transcribe(audio, {
+  model: "universal-3-6-pro",
+}); // reuses the hot connection
 ```
 
 </details>
@@ -410,7 +420,7 @@ microphone library, a WebRTC track, a telephony media stream.
 import { spawn } from "node:child_process";
 import { AssemblyAI } from "assemblyai";
 
-const client = new AssemblyAI({ apiKey: process.env.ASSEMBLYAI_API_KEY });
+const client = new AssemblyAI({ apiKey: process.env.ASSEMBLYAI_API_KEY! });
 const sampleRate = 16_000;
 
 // The SoX recorder the samples use (see samples/sync-live-from-mic), capturing
@@ -431,11 +441,15 @@ const recorder = spawn("sox", [
   "-",
 ]);
 
-await client.sync.warm(); // open the connection ahead of time
+await client.sync.warm({ model: "universal-3-6-pro" }); // open the connection ahead of time
 
 // The request starts here. Raw PCM carries no header, so the sample rate and
 // channel count go in the config.
-const session = client.sync.openLive({ sample_rate: sampleRate, channels: 1 });
+const session = client.sync.openLive({
+  model: "universal-3-6-pro",
+  sample_rate: sampleRate,
+  channels: 1,
+});
 
 // write() never blocks, so it is safe to call from a capture callback.
 recorder.stdout.on("data", (chunk) => session.write(chunk));
@@ -479,7 +493,7 @@ import { createReadStream } from "node:fs";
 await client.sync.transcribeLive(createReadStream("./call.wav"));
 
 // Do: transcribe() uploads the whole file at once.
-await client.sync.transcribe("./call.wav");
+await client.sync.transcribe("./call.wav", { model: "universal-3-6-pro" });
 ```
 
 A recorder process, or any producer that has not finished yet, is the right
@@ -491,7 +505,7 @@ const controller = new AbortController();
 
 const result = await client.sync.transcribeLive(
   recorder.stdout, // a Node Readable; a web ReadableStream works too
-  { sample_rate: 16_000, channels: 1 },
+  { model: "universal-3-6-pro", sample_rate: 16_000, channels: 1 },
   { timeout: 180_000, signal: controller.signal },
 );
 console.log(result.text);
@@ -534,7 +548,9 @@ Failures throw a `SyncTranscriptError` with the HTTP `status`, a machine-readabl
 import { SyncTranscriptError } from "assemblyai";
 
 try {
-  const result = await client.sync.transcribe("./call.wav");
+  const result = await client.sync.transcribe("./call.wav", {
+    model: "universal-3-6-pro",
+  });
 } catch (error) {
   if (error instanceof SyncTranscriptError) {
     console.error(error.status, error.errorCode, error.retryAfter);
@@ -769,6 +785,7 @@ grouped into utterances. Requests go to `diarizationBaseUrl`,
 
 ```typescript
 const transcript = await client.sync.transcribe("./call.wav", {
+  model: "universal-3-6-pro",
   timestamps: true,
 });
 const { utterances } = await client.diarization.diarize({
@@ -824,10 +841,12 @@ Create the streaming transcriber.
 
 ```typescript
 const transcriber = client.streaming.transcriber({
-  speechModel: "universal-3-5-pro",
+  speechModel: "assemblyai-stt-3-7-realtime-agent",
   sampleRate: 16_000,
 });
 ```
+
+`assemblyai-stt-3-7-realtime-agent` is the model for voice agents. For live meetings and captions, especially with speaker labels, use `assemblyai-stt-3-7-realtime`. In TypeScript, both names need SDK version 4.43.4 or later.
 
 > [!WARNING]
 > Storing your API key in client-facing applications exposes your API key.
@@ -849,6 +868,7 @@ const transcriber = client.streaming.transcriber({
 > const token = await getToken();
 > const transcriber = new StreamingTranscriber({
 >   token,
+>   speechModel: "assemblyai-stt-3-7-realtime-agent",
 > });
 > ```
 

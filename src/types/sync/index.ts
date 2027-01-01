@@ -51,7 +51,8 @@ export type SyncLiveAudioInput =
 export type SyncTranscriptionConfig = {
   /**
    * The sync speech model to route to, sent as the `X-AAI-Model` header.
-   * Defaults to `"universal-3-5-pro"`.
+   * Set it to `"universal-3-6-pro"`. Defaults to `"universal-3-5-pro"`, which
+   * is retired on the sync API and routed to `"universal-3-6-pro"`.
    */
   model?: SyncSpeechModel;
   /**
