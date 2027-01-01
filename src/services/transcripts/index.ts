@@ -158,10 +158,9 @@ export class TranscriptService extends BaseService {
       url = params;
     } else if (params) {
       url = `${url}?${new URLSearchParams(
-        Object.keys(params).map((key) => [
-          key,
-          params[key as keyof ListTranscriptParams]?.toString() || "",
-        ]),
+        Object.entries(params)
+          .filter(([, value]) => value !== undefined && value !== null)
+          .map(([key, value]) => [key, String(value)]),
       )}`;
     }
     const data = await this.fetchJson<TranscriptList>(url);

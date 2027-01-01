@@ -252,6 +252,19 @@ describe("transcript", () => {
     expect(page.page_details).not.toBeNull();
   });
 
+  it("should not send list filters that are not set", async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ transcripts: [] }));
+    await assembly.transcripts.list({
+      limit: 2,
+      status: undefined,
+      before_id: null as unknown as undefined,
+      throttled_only: false,
+    });
+    expect(fetchMock.mock.lastCall?.[0]).toBe(
+      `${defaultBaseUrl}/v2/transcript?limit=2&throttled_only=false`,
+    );
+  });
+
   it("should delete the transcript object", async () => {
     fetchMock.doMockOnceIf(
       requestMatches({

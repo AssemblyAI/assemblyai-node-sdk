@@ -1,5 +1,5 @@
 import fetchMock from "jest-fetch-mock";
-import { LlmGatewayError } from "../../src";
+import { LlmGatewayError, type ChatCompletionMessage } from "../../src";
 import { createClient, requestMatches } from "./utils";
 
 fetchMock.enableMocks();
@@ -36,8 +36,8 @@ const modelsResponse = {
       creator: "anthropic",
       retirement_date: 0,
       available_regions: ["global"],
-      providers: ["bedrock"],
-      default_provider: "bedrock",
+      providers: [{ id: "bedrock", name: "Amazon Bedrock", prices: [] }],
+      default_provider: { id: "bedrock", name: "Amazon Bedrock" },
     },
   ],
 };
@@ -69,6 +69,30 @@ describe("llmGateway", () => {
     });
   });
 
+  it("should send tool results and images", async () => {
+    fetchMock.mockResponse(JSON.stringify(completionResponse));
+    const messages: ChatCompletionMessage[] = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Weather here?" },
+          {
+            type: "image_url",
+            image_url: { url: "https://example.com/a.png" },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "Sunny" },
+    ];
+    const result = await assembly.llmGateway.chatCompletions({
+      model: "claude-haiku-4-5-20251001",
+      messages,
+    });
+    // An answer can go back into the conversation as it is.
+    messages.push(result.choices[0].message);
+    expect(requestBody()).toMatchObject({ messages: messages.slice(0, 2) });
+  });
+
   it("should reject stream: true before making a request", async () => {
     await expect(
       assembly.llmGateway.chatCompletions({
@@ -87,6 +111,8 @@ describe("llmGateway", () => {
     );
     const result = await assembly.llmGateway.listModels();
     expect(result.data[0].id).toBe("claude-haiku-4-5-20251001");
+    expect(result.data[0].default_provider.id).toBe("bedrock");
+    expect(result.data[0].providers[0].name).toBe("Amazon Bedrock");
   });
 
   it("should run a speech understanding request", async () => {

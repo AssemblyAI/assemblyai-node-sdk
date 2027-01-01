@@ -1,9 +1,24 @@
 /**
- * A single message in a chat completion request.
+ * An image in a user message, for models that support `image_input`.
+ */
+export type ChatCompletionImagePart = {
+  type: "image_url";
+  image_url: {
+    /** A base64 data URL or an `https` URL. */
+    url: string;
+    detail?: "low" | "high" | "auto";
+  };
+};
+
+/**
+ * A single message in a chat completion request. The result of a tool call
+ * goes back in a `"tool"` message with the call's `tool_call_id`.
  */
 export type ChatCompletionMessage = {
-  role: "user" | "assistant" | "system";
-  content?: string | { type: string; text: string }[];
+  role: "user" | "assistant" | "system" | "tool";
+  content?:
+    | string
+    | ({ type: string; text: string } | ChatCompletionImagePart)[];
   tool_calls?: unknown[];
   tool_call_id?: string;
   name?: string;
@@ -38,7 +53,10 @@ export type ChatCompletionUsage = {
 export type ChatCompletionChoice = {
   index: number;
   finish_reason?: string;
-  message: ChatCompletionMessage;
+  message: Omit<ChatCompletionMessage, "role" | "content"> & {
+    role: "user" | "assistant" | "system";
+    content?: string | { type: string; text: string }[];
+  };
 };
 
 /**
@@ -78,6 +96,15 @@ export type ModelPricing = {
 };
 
 /**
+ * A provider that serves a model.
+ */
+export type ModelProvider = {
+  id: string;
+  name: string;
+  [key: string]: unknown;
+};
+
+/**
  * A model available on the LLM Gateway.
  */
 export type ModelDetails = {
@@ -92,8 +119,8 @@ export type ModelDetails = {
   creator: string;
   retirement_date: number;
   available_regions: string[];
-  providers: string[];
-  default_provider: string;
+  providers: ModelProvider[];
+  default_provider: ModelProvider;
 };
 
 /**
