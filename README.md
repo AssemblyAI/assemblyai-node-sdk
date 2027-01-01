@@ -947,6 +947,8 @@ Branch on a refusal's `errorCode`, not its message, and on `retryable` to decide
 
 The session rows come from the `Error` frame the API sends before it closes. A connection that closes without one, such as a network cut, gives an error with `closeCode` only, retryable for 1006, 1011, 1012, 3005, 3008 and 3009.
 
+A connection can also die without being closed: a lost network, a dropped NAT mapping, a hung proxy. On Node.js, Deno and Bun the session pings the API every 10 seconds and, once nothing has come back for 20 to 30 seconds, ends with a retryable 1006, so a loop over its audio does not wait for ever. An API that takes its time still answers pings, and a ping does not reset the idle timeout: `keepAlive()` does. A browser gives a page no way to send pings, so there the browser decides when a dead connection is over.
+
 ### Speak another language
 
 ```typescript

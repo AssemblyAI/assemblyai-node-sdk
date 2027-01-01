@@ -28,6 +28,10 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
  * Error for a stalled drain normally arrives first.
  */
 const DEFAULT_TERMINATE_TIMEOUT_MS = 35_000;
+/** Milliseconds between two WebSocket pings to the API. */
+const PING_INTERVAL_MS = 10_000;
+/** Pings sent since the API was last heard after which the connection is lost. */
+const MAX_UNANSWERED_PINGS = 2;
 /** Characters one `Generate` frame may carry, unless `Begin` says otherwise. */
 const MAX_GENERATE_CHARS = 2000;
 /** The unspoken characters the API holds by default, the limit before `Begin` reports one. */
@@ -158,6 +162,10 @@ class PullQueue {
   termination?: TtsTerminationEvent;
   /** When the API last sent a message; `close()` starts it at `Terminate`. */
   heardAt = 0;
+  /** Pings sent since anything last arrived. */
+  unansweredPings = 0;
+  /** The timer that pings the API, from `Begin` until the session ends. */
+  pinger?: ReturnType<typeof setInterval>;
   /** The connection's one `close()`, which every call shares. */
   closing?: Promise<TtsTerminationEvent | undefined>;
   /** `close()` sent `Terminate`; the API reads no frame after it. */
@@ -680,6 +688,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
 
       socket.onmessage = ({ data }: MessageEvent) => {
         connection.heardAt = Date.now();
+        connection.unansweredPings = 0;
         const frame = parseFrame(data);
         if (!frame) return;
         if (frame.type === "Begin") {
@@ -687,6 +696,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             frame as unknown as TtsBeginEvent,
           );
           this.begin = begin;
+          this.watchLink(connection, socket);
           settle(() => resolve(begin));
           this.emit("begin", begin);
           return;
@@ -706,7 +716,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       };
 
       socket.onclose = ({ code, reason }: CloseEvent) => {
-        const text = typeof reason === "string" ? reason : "";
+        const text =
+          connection.unansweredPings > MAX_UNANSWERED_PINGS
+            ? "no answer to WebSocket pings"
+            : typeof reason === "string"
+              ? reason
+              : "";
         connection.closedWith = [code, text];
         let raised: TextToSpeechError | undefined;
         if (!this.stopped && code !== 1000 && !this.error) {
@@ -728,6 +743,35 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
         settle(() => reject(this.surfaced()));
       };
     });
+  }
+
+  /**
+   * Pings the API and drops a connection on which nothing has arrived for two
+   * pings, an answer included: 20 to 30 seconds. A link that died without
+   * being closed (a lost network, a dropped NAT mapping, a hung proxy)
+   * reports nothing, so its audio would be waited for without end. The API
+   * answers pings also while it has nothing to send, so a silent session is
+   * not a lost one. The answer to a ping is read between two ticks of the
+   * timer, so an app that blocks the event loop does not lose its connection.
+   *
+   * Not where the runtime cannot ping (a browser, Cloudflare Workers).
+   */
+  private watchLink(connection: PullQueue, socket: PolyfillWebSocket) {
+    if (!socket.ping || !socket.terminate || !socket.on) return;
+    socket.on("pong", () => {
+      connection.unansweredPings = 0;
+    });
+    connection.pinger = setInterval(() => {
+      connection.unansweredPings++;
+      if (connection.unansweredPings > MAX_UNANSWERED_PINGS) {
+        socket.terminate?.(); // the close handler ends the session with 1006
+      } else if (socket.readyState === socket.OPEN) {
+        socket.ping?.();
+      }
+    }, PING_INTERVAL_MS);
+    // The open socket keeps the process alive, not this timer, which is a
+    // plain number in some runtimes.
+    (connection.pinger as { unref?: () => void }).unref?.();
   }
 
   /** Applies a frame to the session's state, then calls its listener. */
@@ -830,6 +874,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
     const connection = this.queue;
     if (connection.ended) return;
     connection.ended = true;
+    clearInterval(connection.pinger);
     this.pending = [];
     connection.error = this.error ?? cut;
     connection.termination = this.termination;
@@ -1230,6 +1275,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       });
       connection.heardAt = Date.now();
       connection.terminating = true;
+      clearInterval(connection.pinger); // `terminateTimeout` is the limit now
       try {
         socket.send(JSON.stringify({ type: "Terminate" }));
       } catch {

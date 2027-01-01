@@ -2331,6 +2331,126 @@ describe("tts session", () => {
     });
   });
 
+  describe("a connection that dies without being closed", () => {
+    type PingableSocket = {
+      pings: number;
+      answersPings: boolean;
+      ping?: () => void;
+    };
+    const socketOf = (session: TextToSpeechSession) =>
+      (session as unknown as { socket: PingableSocket }).socket;
+
+    beforeEach(() => {
+      api.answerFlush = false; // the test sends the audio
+      // The pings run on setInterval; everything else keeps real time.
+      jest.useFakeTimers({
+        doNotFake: [
+          "Date",
+          "clearImmediate",
+          "clearTimeout",
+          "nextTick",
+          "queueMicrotask",
+          "setImmediate",
+          "setTimeout",
+        ],
+      });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+
+    it("ends with a retryable 1006 after 20 to 30 s without an answer, and can connect again", async () => {
+      // Given a reply whose audio stops half way, on a link that went dead
+      const session = client.tts.session({ websocketBaseUrl });
+      const errors: TextToSpeechError[] = [];
+      const closes: [number, string][] = [];
+      session.on("error", (error) => errors.push(error));
+      session.on("close", (code, reason) => closes.push([code, reason]));
+      await connect(session);
+      const reply = collect(session.speak("A reply cut half way."));
+      jest.advanceTimersByTime(10_000);
+      server.send(audioFrame("half", 0));
+      socketOf(session).answersPings = false;
+
+      // When two pings stay unanswered
+      jest.advanceTimersByTime(20_000);
+      expect(await outcome(reply, 20)).toBe("pending");
+      jest.advanceTimersByTime(10_000);
+
+      // Then the loop rejects and the listeners are told, as for a cut
+      const error = await outcome(reply);
+      expect(error).toBeInstanceOf(TextToSpeechError);
+      expect(error).toMatchObject({
+        message: "Connection closed (code=1006): no answer to WebSocket pings",
+        closeCode: 1006,
+        retryable: true,
+        requestId: "sess-1",
+      });
+      expect(errors).toEqual([error]);
+      expect(closes).toEqual([[1006, "no answer to WebSocket pings"]]);
+      expect(jest.getTimerCount()).toBe(0);
+
+      // And the session can connect again
+      const again = session.connect();
+      (await connection(2)).send(JSON.stringify(beginMessage));
+      await again;
+      api.answerFlush = true;
+      expect((await collect(session.speak("Back."))).toString()).toBe("Back.");
+      await session.close();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("goes on while the API answers pings, however long it sends nothing", async () => {
+      const session = client.tts.session({ websocketBaseUrl });
+      await connect(session);
+      const reply = collect(session.speak("A reply that takes its time."));
+      jest.advanceTimersByTime(600_000);
+      expect(socketOf(session).pings).toBe(60);
+      server.send(audioFrame("late", 0));
+      server.send(JSON.stringify({ type: "FlushDone", flush_id: 0 }));
+      expect((await reply).toString()).toBe("late");
+      await session.close();
+    });
+
+    it("counts any message as an answer", async () => {
+      const session = client.tts.session({ websocketBaseUrl });
+      await connect(session);
+      socketOf(session).answersPings = false;
+      const reply = collect(session.speak("A reply on a slow link."));
+      for (let i = 0; i < 5; i++) {
+        jest.advanceTimersByTime(20_000);
+        server.send(audioFrame(`${i}`, 0));
+      }
+      server.send(JSON.stringify({ type: "FlushDone", flush_id: 0 }));
+      expect((await reply).toString()).toBe("01234");
+      await session.close();
+    });
+
+    it("sends no ping once close() waits, where terminateTimeout is the limit", async () => {
+      api.answerTerminate = false;
+      const session = client.tts.session({ websocketBaseUrl });
+      await connect(session);
+      const closing = session.close();
+      expect(jest.getTimerCount()).toBe(0);
+      server.send(JSON.stringify(terminationMessage));
+      await expect(closing).resolves.toEqual(terminationMessage);
+    });
+
+    it("leaves a socket that cannot ping alone, as in a browser", async () => {
+      const { factory } = websocketPolyfill;
+      jest
+        .spyOn(websocketPolyfill, "factory")
+        .mockImplementationOnce((url, params) =>
+          Object.assign(factory(url, params), { ping: undefined }),
+        );
+      const session = client.tts.session({ websocketBaseUrl });
+      await connect(session);
+      expect(jest.getTimerCount()).toBe(0);
+      await session.close();
+    });
+  });
+
   describe("cancel() and audio still in transit", () => {
     const cancelledFrame = JSON.stringify({
       type: "Cancelled",
