@@ -243,7 +243,7 @@ If you created a transcript using `.submit()`, you can still poll until the tran
 
 ```js
 const transcript = await client.transcripts.waitUntilReady(transcript.id, {
-  // How frequently the transcript is polled in ms. Defaults to 3000.
+  // How frequently the transcript is polled in ms. Defaults to 3000, with one more poll after 2000.
   pollingInterval: 1000,
   // How long to wait in ms until the "Polling timeout" error is thrown. Defaults to infinite (-1).
   pollingTimeout: 5000,

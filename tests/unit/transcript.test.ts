@@ -338,6 +338,142 @@ describe("transcript", () => {
     fetchMock.resetMocks();
   }, 5000);
 
+  describe("the times of the status requests", () => {
+    // In seconds, for a transcript that is ready after 12 seconds.
+    const timesOf = async (
+      options?: { pollingInterval?: number },
+      answerTime = 100,
+    ) => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask"] });
+      const startTime = Date.now();
+      const times: number[] = [];
+      fetchMock.mockImplementation(async () => {
+        const elapsed = Date.now() - startTime;
+        times.push(elapsed / 1_000);
+        await new Promise((resolve) => setTimeout(resolve, answerTime));
+        const status = elapsed < 12_000 ? "processing" : "completed";
+        return new Response(JSON.stringify({ id: transcriptId, status }));
+      });
+      try {
+        const transcript = assembly.transcripts.waitUntilReady(
+          transcriptId,
+          options,
+        );
+        await jest.advanceTimersByTimeAsync(30_000);
+        await expect(transcript).resolves.toMatchObject({
+          status: "completed",
+        });
+      } finally {
+        jest.useRealTimers();
+        fetchMock.resetMocks();
+      }
+      return times;
+    };
+
+    it("follow the pollingInterval the caller set", async () => {
+      const times = await timesOf({ pollingInterval: 3_000 });
+      expect(times).toEqual([0, 3.1, 6.2, 9.3, 12.4]);
+    });
+
+    it("are the same without one, with a request after 2 seconds added", async () => {
+      expect(await timesOf()).toEqual([0, 2, 3.1, 6.2, 9.3, 12.4]);
+    });
+
+    it.each([
+      [1_500, [0, 4.5, 9, 13.5], [0, 2, 4.5, 9, 13.5]],
+      [2_500, [0, 5.5, 11, 16.5], [0, 5.5, 11, 16.5]],
+    ])(
+      "keep their places when an answer takes %i ms",
+      async (answerTime, withInterval, without) => {
+        const interval = { pollingInterval: 3_000 };
+        expect(await timesOf(interval, answerTime)).toEqual(withInterval);
+        expect(await timesOf(undefined, answerTime)).toEqual(without);
+      },
+    );
+  });
+
+  describe("a status request without an answer", () => {
+    // Pending until the request is aborted, as on a connection that is gone.
+    const noAnswer = (_input: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+      });
+
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask"] });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      fetchMock.resetMocks();
+    });
+
+    it("is followed by the next one after 30 seconds", async () => {
+      fetchMock.mockImplementationOnce(noAnswer);
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ id: transcriptId, status: "completed" }),
+      );
+      const transcript = assembly.transcripts.waitUntilReady(transcriptId);
+      await jest.advanceTimersByTimeAsync(30_000);
+      await expect(transcript).resolves.toMatchObject({ status: "completed" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("rejects with the ID of the transcript after ten in a row", async () => {
+      fetchMock.mockImplementation(noAnswer);
+      const outcome = expect(
+        assembly.transcripts.waitUntilReady(transcriptId),
+      ).rejects.toThrow(transcriptId);
+      await jest.advanceTimersByTimeAsync(300_000);
+      await outcome;
+      expect(fetchMock).toHaveBeenCalledTimes(10);
+    });
+
+    it("does not outlast the pollingTimeout", async () => {
+      fetchMock.mockImplementation(noAnswer);
+      const outcome = expect(
+        assembly.transcripts.waitUntilReady(transcriptId, {
+          pollingTimeout: 10_000,
+        }),
+      ).rejects.toThrow("Polling timeout");
+      await jest.advanceTimersByTimeAsync(10_000);
+      await outcome;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a slow download its time", async () => {
+      fetchMock.mockImplementation(async (_input, init) => {
+        const response = new Response();
+        response.json = () =>
+          new Promise((resolve, reject) => {
+            init?.signal?.addEventListener("abort", reject);
+            setTimeout(() => resolve({ status: "completed" }), 60_000);
+          });
+        return response;
+      });
+      const transcript = assembly.transcripts.waitUntilReady(transcriptId);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await expect(transcript).resolves.toMatchObject({ status: "completed" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("asks a last time when the pollingTimeout ends", async () => {
+    fetchMock.mockResponses(
+      JSON.stringify({ id: transcriptId, status: "processing" }),
+      JSON.stringify({ id: transcriptId, status: "completed" }),
+    );
+    const startTime = Date.now();
+    const transcript = await assembly.transcripts.waitUntilReady(transcriptId, {
+      pollingInterval: 3_000,
+      pollingTimeout: 200,
+    });
+    expect(transcript.status).toBe("completed");
+    expect(Date.now() - startTime).toBeLessThan(900);
+  });
+
   it("create should fail to poll", async () => {
     fetchMock.mockResponse(JSON.stringify({ status: "queued" }));
     const promise = assembly.transcripts.create(

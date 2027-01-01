@@ -6,8 +6,8 @@ import { TranscriptParams } from "../openapi.generated";
  */
 export type PollingOptions = {
   /**
-   * The amount of time to wait between polling requests.
-   * @defaultValue 3000 or every 3 seconds
+   * The amount of time to wait between polling requests, in milliseconds.
+   * @defaultValue 3000, with one more request 2 seconds after the first
    */
   pollingInterval?: number;
   /**

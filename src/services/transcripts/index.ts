@@ -20,6 +20,39 @@ import {
 import { FileService } from "../files";
 import { getPath } from "../../utils/path";
 
+const defaultPollingInterval = 3_000;
+const earlyPoll = 2_000;
+
+/**
+ * The wait before the next status request when the caller set no interval: the
+ * default interval, with one request added 2 seconds after the first. A short
+ * file is usually ready by then. The request after the added one still comes
+ * one interval after the first answer, however long the answers take.
+ * @param elapsed - The time since the first status request, in milliseconds.
+ * @param firstAnswer - What `elapsed` was at the first answer.
+ * @returns The time to wait, in milliseconds.
+ */
+function defaultPollingDelay(elapsed: number, firstAnswer: number): number {
+  if (firstAnswer < earlyPoll) {
+    for (const pollAt of [earlyPoll, firstAnswer + defaultPollingInterval]) {
+      if (elapsed < pollAt) return pollAt - elapsed;
+    }
+  }
+  return defaultPollingInterval;
+}
+
+/**
+ * How long a status request waits for its answer before the next one is sent.
+ * An answer gets lost when a connection breaks without being closed, for
+ * example when a computer sleeps or changes networks. The fetch of Node.js
+ * waits 300 seconds for it and then rejects.
+ */
+const statusRequestTimeout = 30_000;
+/** The least time a status request gets when the `pollingTimeout` is near. */
+const minStatusRequestTimeout = 5_000;
+/** How many status requests in a row can stay unanswered: 300 seconds. */
+const maxUnansweredRequests = 10;
+
 export class TranscriptService extends BaseService {
   constructor(
     params: BaseServiceParams,
@@ -120,23 +153,74 @@ export class TranscriptService extends BaseService {
     transcriptId: string,
     options?: PollingOptions,
   ): Promise<Transcript> {
-    const pollingInterval = options?.pollingInterval ?? 3_000;
     const pollingTimeout = options?.pollingTimeout ?? -1;
     const startTime = Date.now();
+    const remainingTime = () =>
+      pollingTimeout > 0 ? startTime + pollingTimeout - Date.now() : Infinity;
+    let firstAnswer: number | undefined;
+    let unanswered = 0;
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      const transcript = await this.get(transcriptId);
-      if (transcript.status === "completed" || transcript.status === "error") {
-        return transcript;
-      } else if (
-        pollingTimeout > 0 &&
-        Date.now() - startTime > pollingTimeout
+      const transcript = await this.getWithin(
+        transcriptId,
+        Math.min(
+          statusRequestTimeout,
+          Math.max(minStatusRequestTimeout, remainingTime()),
+        ),
+      );
+      if (
+        transcript?.status === "completed" ||
+        transcript?.status === "error"
       ) {
-        throw new Error("Polling timeout");
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, pollingInterval));
+        return transcript;
+      }
+      if (remainingTime() <= 0) throw new Error("Polling timeout");
+      if (transcript) {
+        unanswered = 0;
+        // Not below 0, also when the clock is set back meanwhile.
+        const elapsed = Math.max(0, Date.now() - startTime);
+        firstAnswer ??= elapsed;
+        const delay =
+          options?.pollingInterval ?? defaultPollingDelay(elapsed, firstAnswer);
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(delay, remainingTime())),
+        );
+      } else if (++unanswered === maxUnansweredRequests) {
+        throw new Error(
+          `No answer to ${unanswered} status requests in a row for transcript ${transcriptId}`,
+        );
       }
     }
+  }
+
+  /**
+   * Retrieve a transcript, unless the answer takes too long to begin.
+   * @param id - The identifier of the transcript.
+   * @param timeout - How long to wait for the answer, in milliseconds. Its
+   * download can take longer.
+   * @returns A promise that resolves to the transcript, or to `undefined` when
+   * no answer came in time.
+   */
+  private async getWithin(
+    id: string,
+    timeout: number,
+  ): Promise<Transcript | undefined> {
+    // Cleared when the answer begins, so that a long transcript can take its
+    // time on a slow connection. `AbortSignal.timeout()` cannot be cleared.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    let response: Response;
+    try {
+      response = await this.fetch(`/v2/transcript/${id}`, {
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return undefined;
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    return (await response.json()) as Transcript;
   }
 
   /**
