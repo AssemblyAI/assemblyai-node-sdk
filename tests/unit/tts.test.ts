@@ -1160,6 +1160,24 @@ describe("tts", () => {
     }
   });
 
+  it.each([0, Infinity, 2 ** 31])(
+    "a timeout of %s does not end a request at once",
+    async (timeout) => {
+      fetchMock.mockResponse(async (request) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (request.signal.aborted) throw request.signal.reason;
+        return "audio";
+      });
+      const { audio } = await client.tts.synthesize(
+        { text: "Hi." },
+        { timeout },
+      );
+      expect(Buffer.from(audio).toString()).toBe("audio");
+      const speech = await client.tts.stream({ text: "Hi." }, { timeout });
+      expect(Buffer.from(await speech.bytes()).toString()).toBe("audio");
+    },
+  );
+
   it("synthesize calls sharing one signal leave no listener on it", async () => {
     const controller = new AbortController();
     for (let i = 0; i < 13; i++) {

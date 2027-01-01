@@ -149,7 +149,7 @@ export type TextToSpeechRequestOptions = {
    * (the response waits for the complete audio; the API caps a request at
    * 600 seconds). For `stream()` the wait for the headers and first audio,
    * 30 000 by default; each later read of the body is bounded by
-   * `readTimeout` instead.
+   * `readTimeout` instead. `0` or `Infinity` turns it off.
    *
    * On Node, the built-in `fetch` also gives up after 300 seconds without
    * response headers (undici's `headersTimeout`), so a `synthesize()` longer
@@ -293,7 +293,10 @@ export type TextToSpeechSessionParams = {
   apiKey?: string;
   /** Defaults to `wss://tts.us.assemblyai.com/v1/ws`; `wss://tts.eu.assemblyai.com/v1/ws` for the EU zone. */
   websocketBaseUrl?: string;
-  /** Milliseconds to wait for the handshake and `Begin`. Defaults to 10 000. */
+  /**
+   * Milliseconds to wait for the handshake and `Begin`; `0` waits
+   * indefinitely. Defaults to 10 000.
+   */
   connectTimeout?: number;
   /**
    * Milliseconds without a message from the API after which `close()` stops

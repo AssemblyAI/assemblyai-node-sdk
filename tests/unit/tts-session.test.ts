@@ -2072,6 +2072,41 @@ describe("tts session", () => {
     await session.close();
   });
 
+  it.each([0, Infinity, 2 ** 31])(
+    "a connectTimeout of %s does not end connect() at once",
+    async (connectTimeout) => {
+      const session = client.tts.session({ websocketBaseUrl, connectTimeout });
+      const connecting = session.connect();
+      await server.connected;
+      await tick();
+      server.send(JSON.stringify(beginMessage));
+      await expect(connecting).resolves.toMatchObject({ id: "sess-1" });
+      await session.close();
+    },
+  );
+
+  it.each([0, Infinity, 2 ** 31])(
+    "a terminateTimeout of %s waits for Termination without a timer that fires at once",
+    async (terminateTimeout) => {
+      api.answerTerminate = false;
+      const session = client.tts.session({
+        websocketBaseUrl,
+        terminateTimeout,
+      });
+      await connect(session);
+      const timers = jest.spyOn(global, "setTimeout");
+      const closing = session.close();
+      await tick();
+      await tick();
+      // setTimeout runs a longer delay than this one at once.
+      const tooLong = timers.mock.calls.filter(([, ms = 0]) => ms >= 2 ** 31);
+      timers.mockRestore();
+      server.send(JSON.stringify(terminationMessage));
+      await expect(closing).resolves.toEqual(terminationMessage);
+      expect(tooLong).toEqual([]);
+    },
+  );
+
   it("a connect timeout ends a reader waiting for the session", async () => {
     const session = client.tts.session({
       websocketBaseUrl,

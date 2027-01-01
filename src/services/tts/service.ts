@@ -9,18 +9,20 @@ import {
 } from "../..";
 import { BaseService } from "../base";
 import { RETRYABLE_STATUSES, TextToSpeechError } from "../../utils/errors/tts";
+import { startTimeout } from "../../utils/timeout";
 import { TextToSpeechSession } from "./session";
 
 /**
  * The abort signal of one request. It aborts when `external` does, or after
  * `timeoutMs` with a `TimeoutError` unless `headersArrived()` runs first, so
- * a streamed body read at playback pace is not timed. `release()` stops the
- * timer and detaches from `external`; call it once the request is over, so
- * a signal shared by many requests does not collect listeners.
+ * a streamed body read at playback pace is not timed; a `timeoutMs` of `0`
+ * or `Infinity` is no limit. `release()` stops the timer and detaches from
+ * `external`; call it once the request is over, so a signal shared by many
+ * requests does not collect listeners.
  */
 function requestDeadline(timeoutMs: number, external?: AbortSignal) {
   const controller = new AbortController();
-  const timer = setTimeout(
+  const timer = startTimeout(
     () =>
       controller.abort(
         new DOMException(`no audio within ${timeoutMs} ms`, "TimeoutError"),
@@ -39,9 +41,6 @@ function requestDeadline(timeoutMs: number, external?: AbortSignal) {
     },
   };
 }
-
-/** The longest delay `setTimeout` keeps; a longer one fires at once. */
-const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * Releases the response of a `stream()` result that nothing can read any
@@ -78,10 +77,7 @@ async function readWithin<T>(
   if (!(timeoutMs > 0 && Number.isFinite(timeoutMs))) return reader.read();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<"expired">((resolve) => {
-    timer = setTimeout(
-      () => resolve("expired"),
-      Math.min(timeoutMs, MAX_TIMER_MS),
-    );
+    timer = startTimeout(() => resolve("expired"), timeoutMs);
   });
   try {
     const result = await Promise.race([reader.read(), expired]);
