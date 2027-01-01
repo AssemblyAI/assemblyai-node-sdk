@@ -149,7 +149,7 @@ export type TextToSpeechRequestOptions = {
    * (the response waits for the complete audio; the API caps a request at
    * 600 seconds). For `stream()` the wait for the headers and first audio,
    * 30 000 by default; each later read of the body is bounded by
-   * `readTimeout` instead.
+   * `readTimeout` instead. `0` or `Infinity` turns it off.
    *
    * On Node, the built-in `fetch` also gives up after 300 seconds without
    * response headers (undici's `headersTimeout`), so a `synthesize()` longer
@@ -237,6 +237,23 @@ export type TextToSpeechTokenParams = {
   expires_in_seconds: number;
   /** At least 60: caps the duration of the session the token opens. */
   max_session_duration_seconds?: number;
+};
+
+/** Per-request options of `createTemporaryToken()`. */
+export type TextToSpeechTokenRequestOptions = {
+  /** The token host to use instead of the one of the client's zone. */
+  tokenBaseUrl?: string;
+  /**
+   * Milliseconds until the request is aborted with a `DOMException` named
+   * `TimeoutError`, 30 000 by default. `0` or `Infinity` turns it off.
+   */
+  timeout?: number;
+  /**
+   * An external abort signal, combined with the timeout. Aborting it rejects
+   * the request with the signal's reason. One signal can serve many requests:
+   * each detaches from it when it ends.
+   */
+  signal?: AbortSignal;
 };
 
 /**
