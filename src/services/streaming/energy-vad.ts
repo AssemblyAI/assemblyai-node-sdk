@@ -15,6 +15,12 @@ export type EnergyVadParams = {
 };
 
 /**
+ * After this many active frames in a row (1.5 s of 20 ms frames), the quietest
+ * of them counts as background. Speech has gaps between words in that time.
+ */
+const NOISE_WINDOW_FRAMES = 75;
+
+/**
  * Energy-based VAD with adaptive noise-floor tracking and hangover. Pure JS,
  * no dependencies. Suitable for the "which physical channel is speaking" task
  * because the channels are already physically separated at capture — the harder
@@ -34,6 +40,8 @@ export class EnergyVad implements VadDetector {
   private readonly initialNoiseFloor: number;
   private noiseFloor: number;
   private hangoverRemaining = 0;
+  private activeFrames = 0;
+  private quietestActive = Infinity;
 
   constructor(params: EnergyVadParams = {}) {
     this.thresholdRatio = params.thresholdRatio ?? 3.0;
@@ -65,11 +73,29 @@ export class EnergyVad implements VadDetector {
         rms * this.noiseFloorAlpha;
     }
 
+    if (active) {
+      // Background noise above the threshold keeps every frame active, and the
+      // update above, which only sees inactive frames, never learns about it.
+      this.quietestActive = Math.min(this.quietestActive, rms);
+      if (++this.activeFrames === NOISE_WINDOW_FRAMES) {
+        this.noiseFloor = Math.max(this.noiseFloor, this.quietestActive);
+        this.resetNoiseWindow();
+      }
+    } else {
+      this.resetNoiseWindow();
+    }
+
     return { active, energy: rms };
+  }
+
+  private resetNoiseWindow(): void {
+    this.activeFrames = 0;
+    this.quietestActive = Infinity;
   }
 
   reset(): void {
     this.noiseFloor = this.initialNoiseFloor;
     this.hangoverRemaining = 0;
+    this.resetNoiseWindow();
   }
 }

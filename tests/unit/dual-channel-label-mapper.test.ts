@@ -49,6 +49,21 @@ describe("attributeWord", () => {
     expect(ch).toBe("mic");
   });
 
+  it("counts the frames of a channel that is delivered later than the other", () => {
+    // 300 ms of the microphone arrive, and then the same 300 ms of the system.
+    const times = Array.from({ length: 15 }, (_, i) => (i + 1) * 20);
+    const t = buildTimeline([
+      ...times.map((ts) => frame(ts, "mic", true, 0.003)),
+      ...times.map((ts) => frame(ts, "system", true)),
+    ]);
+    const ch = attributeWord(
+      { start: 0, end: 200, confidence: 1, text: "hi", word_is_final: true },
+      t,
+      params,
+    );
+    expect(ch).toBe("system");
+  });
+
   it("returns 'system' when only system frames are active", () => {
     const t = buildTimeline([
       frame(10, "system", true),
@@ -223,5 +238,31 @@ describe("VadTimeline window behavior", () => {
     t.pushFrame(frame(900, "mic", true));
     const inWindow = t.framesInWindow(0, 1000);
     expect(inWindow.length).toBe(3);
+  });
+
+  it("finds exactly the frames of a window after a long session", () => {
+    // 20 minutes of both channels, with the system 300 ms behind the mic.
+    const t = new VadTimeline(150_000);
+    const end = 1_200_000;
+    for (let ts = 20; ts <= end; ts += 20) {
+      t.pushFrame(frame(ts, "mic", true));
+      if (ts > 300) t.pushFrame(frame(ts - 300, "system", true));
+    }
+    const times = (channel: string, from: number, to: number) =>
+      t
+        .framesInWindow(from, to)
+        .filter((f) => f.channel === channel)
+        .map((f) => f.ts);
+
+    expect(times("mic", end - 100_005, end - 99_960)).toEqual([
+      end - 100_000,
+      end - 99_980,
+      end - 99_960,
+    ]);
+    expect(times("system", end - 320, end)).toEqual([end - 320, end - 300]);
+    // Frames older than the window are gone, also right before a clean-up.
+    expect(times("mic", 0, end)[0]).toBe(end - 150_000);
+    t.clear();
+    expect(t.framesInWindow(0, end)).toEqual([]);
   });
 });

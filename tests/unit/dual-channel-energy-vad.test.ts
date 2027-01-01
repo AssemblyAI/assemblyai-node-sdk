@@ -50,4 +50,26 @@ describe("EnergyVad", () => {
     expect(result.energy).toBeGreaterThan(0);
     expect(result.energy).toBeLessThan(1);
   });
+
+  it("learns steady background noise that starts above the threshold", () => {
+    // About -50 dBFS, as a microphone in an ordinary room gives.
+    const vad = new EnergyVad();
+    const noise = tone(0.0045);
+    for (let i = 0; i < 100; i++) vad.process(noise);
+
+    expect(vad.process(noise).active).toBe(false);
+    expect(vad.process(tone(0.1)).active).toBe(true);
+  });
+
+  it("stays active through 10 s of speech, which has short gaps", () => {
+    const vad = new EnergyVad();
+    const active = [];
+    for (let i = 0; i < 500; i++) {
+      // Words of 300 ms, 100 ms apart.
+      const amplitude = i % 20 < 15 ? 0.1 + 0.05 * Math.sin(i) : 0.002;
+      active.push(vad.process(tone(amplitude)).active);
+    }
+
+    expect(active).not.toContain(false);
+  });
 });

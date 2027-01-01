@@ -10,7 +10,11 @@ export * from "./dual-channel";
 export type ChannelAttributionParams = {
   /** Energy ratio above which a channel is declared dominant for a word. Default 4. */
   dominanceRatio?: number;
-  /** Rolling VAD timeline window in ms. Default 30_000. */
+  /**
+   * How far back the VAD timeline goes, in ms. Default 150_000. Every event of
+   * a turn carries all of its words, so it has to cover the longest turn; words
+   * before it become `"unknown"`.
+   */
   timelineWindowMs?: number;
   /**
    * Factory for the per-channel VAD detector. Called once per declared channel

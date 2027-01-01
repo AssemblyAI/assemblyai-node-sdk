@@ -318,7 +318,7 @@ export class StreamingTranscriber {
       const att = params.channelAttribution ?? {};
       this.attributionParams = {
         dominanceRatio: att.dominanceRatio ?? 4,
-        timelineWindowMs: att.timelineWindowMs ?? 30_000,
+        timelineWindowMs: att.timelineWindowMs ?? 150_000,
         createVad: att.createVad ?? (() => new EnergyVad()),
         flushIntervalMs: att.flushIntervalMs ?? 50,
         resolveUnknownChannelsMethod:
@@ -1049,6 +1049,21 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   /**
+   * Forgets a session's audio. The words of the next session are timed from 0
+   * again, and must not be looked up in what was heard before. The detectors
+   * keep what they know about the background noise.
+   */
+  private resetChannels() {
+    for (const name of this.channelNames ?? []) {
+      this.channelBuffers!.set(name, []);
+      this.channelSamplesReceived!.set(name, 0);
+      this.channelVadBufferIdx!.set(name, 0);
+    }
+    this.timeline?.clear();
+    this.speakerHistory?.clear();
+  }
+
+  /**
    * Fill in words whose per-word VAD attribution was `"unknown"` by looking
    * at the dominant non-`"unknown"` channel among ±N neighbors in the same
    * turn. Words with no non-`"unknown"` neighbors stay `"unknown"`. Confident
@@ -1318,6 +1333,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       );
     }
 
+    this.resetChannels();
     this.listeners = {};
     this.socket = undefined;
     return termination;
