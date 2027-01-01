@@ -44,6 +44,7 @@ However, there are still incompatibilities between Node.js and the browser.
 
   const rt = new StreamingTranscriber({
     token: token,
+    speechModel: "assemblyai-stt-3-7-realtime-agent",
   });
   ```
 

@@ -15,7 +15,7 @@ const client = new AssemblyAI({
 
 // Open the connection before there is any audio, so the handshake is not on
 // the critical path once the recording starts.
-await client.sync.warm()
+await client.sync.warm({ model: "universal-3-6-pro" })
 
 console.log("Recording — speak, then press Enter to stop.")
 const recording = new SoxRecording({
@@ -27,6 +27,7 @@ const recording = new SoxRecording({
 // The request starts here. Raw PCM carries no header, so the sample rate and
 // channel count go in the config.
 const session = client.sync.openLive({
+  model: "universal-3-6-pro",
   sample_rate: SAMPLE_RATE,
   channels: 1,
 })

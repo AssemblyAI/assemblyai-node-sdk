@@ -227,7 +227,7 @@ const systemVad = await MicVAD.new({
 })
 
 const transcriber = client.streaming.transcriber({
-  speechModel: "universal-3-5-pro",
+  speechModel: "assemblyai-stt-3-7-realtime",
   sampleRate: 16_000,
   channels: [{ name: "mic" }, { name: "system" }],
   channelAttribution: {

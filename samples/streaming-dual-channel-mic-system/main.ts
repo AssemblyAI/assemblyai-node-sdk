@@ -151,7 +151,7 @@ async function start(): Promise<void> {
   transcriber = new StreamingTranscriber({
     token,
     sampleRate: 16_000,
-    speechModel: "universal-3-5-pro",
+    speechModel: "assemblyai-stt-3-7-realtime",
     speakerLabels: true,
     ...(maxSpeakers !== undefined && { maxSpeakers }),
     continuousPartials: true,
