@@ -13,6 +13,11 @@ export type PolyfillWebSocket = {
     | typeof ws.CLOSING
     | typeof ws.CLOSED;
   removeAllListeners?: () => void;
+  /** Sends a WebSocket ping. Browsers and Cloudflare Workers have no such call. */
+  ping?: () => void;
+  /** Drops the connection without the closing handshake: `onclose` runs with 1006. */
+  terminate?: () => void;
+  on?: (event: "pong", listener: () => void) => unknown;
   send(
     data:
       | string

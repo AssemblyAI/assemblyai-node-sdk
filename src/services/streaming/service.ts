@@ -28,12 +28,14 @@ import {
 import type { VadDetector, VadFrame } from "../../types/streaming/dual-channel";
 import { EnergyVad } from "./energy-vad";
 import { attributeTurn, rollUpTurnChannel, VadTimeline } from "./label-mapper";
+import { SAMPLE_BYTES } from "../../utils/pcm";
 import {
   StreamingError,
   StreamingErrorMessages,
   StreamingErrorType,
 } from "../../utils/errors";
 import { StreamingErrorTypeCodes } from "../../utils/errors/streaming";
+import { startTimeout } from "../../utils/timeout";
 
 /**
  * Options for `sendAudio`. In dual-channel mode (when `channels` is configured
@@ -183,11 +185,22 @@ function warnCasingConflict(
 
 /**
  * How long `close()` waits for the server's `Termination` frame before giving
- * up. The socket is closed either way, so this only bounds the wait. A server
- * that drops the connection without replying resolves the wait immediately
- * through `onclose`; this timeout covers a server that goes silent instead.
+ * up, from when the server can be through with the audio. The socket is closed
+ * either way, so this only bounds the wait. A server that drops the connection
+ * without replying resolves the wait immediately through `onclose`; this
+ * timeout covers a server that goes silent instead.
  */
 const DEFAULT_TERMINATION_TIMEOUT_MS = 5000;
+/** Milliseconds between two WebSocket pings to the API. */
+const PING_INTERVAL_MS = 10_000;
+/** Pings sent since the API was last heard after which the connection is lost. */
+const MAX_UNANSWERED_PINGS = 2;
+/**
+ * A ping also follows this much audio. The one of the timer waits behind audio
+ * that was sent faster than a slow uplink takes it; the answers to these show
+ * that the audio gets through.
+ */
+const PING_AFTER_BYTES = 128 * 1024;
 const DEFAULT_MAX_CONNECTION_RETRIES = 2;
 const DEFAULT_CONNECTION_RETRY_DELAY_MS = 500;
 
@@ -276,6 +289,16 @@ export class StreamingTranscriber {
   // cumulative active-VAD RMS per channel. Allocated only when that method is
   // configured.
   private speakerHistory?: Map<string, Map<string, number>>;
+
+  /** Why this end gives the session up, until the `error` listener is told. */
+  private sessionError?: StreamingError;
+  /** When a server that works in real time is through with what was sent. */
+  private serverDoneAt = 0;
+  /** Pings sent since anything last arrived. */
+  private unansweredPings = 0;
+  private audioBytesSincePing = 0;
+  /** The timer that pings the API, from `Begin` until the session is over. */
+  private pinger?: ReturnType<typeof setInterval>;
 
   constructor(params: StreamingTranscriberParams) {
     this.params = {
@@ -372,11 +395,37 @@ export class StreamingTranscriber {
     resolve?.(event);
   }
 
-  /** Calls the `close` listener once per opened session. */
+  /**
+   * Calls the listener of `event`. A listener that throws is logged and the
+   * session goes on: an error in the app never fails the session.
+   */
+  private emit<E extends StreamingEvents>(
+    event: E,
+    ...args: Parameters<NonNullable<StreamingListeners[E]>>
+  ): void {
+    const listener = this.listeners[event] as
+      | ((...args: Parameters<NonNullable<StreamingListeners[E]>>) => void)
+      | undefined;
+    try {
+      listener?.(...args);
+    } catch (error) {
+      console.error(`StreamingTranscriber: the ${event} listener threw`, error);
+    }
+  }
+
+  /**
+   * Calls the `close` listener once per opened session, after the `error`
+   * listener if this end gave the session up.
+   */
   private emitClose(code: number, reason: string): void {
+    const error = this.sessionError;
+    this.sessionError = undefined;
+    if (error) this.emit("error", error);
+    // The error listener may have called close(), which reports the close.
     if (!this.closePending) return;
     this.closePending = false;
-    this.listeners.close?.(code, reason);
+    clearInterval(this.pinger);
+    this.emit("close", code, reason || error?.message || "");
   }
 
   private connectionUrl(): URL {
@@ -747,6 +796,8 @@ export class StreamingTranscriber {
         settled = true;
         if (timer) clearTimeout(timer);
         this.closePending = true;
+        this.serverDoneAt = 0;
+        this.watchLink(this.socket!);
         resolve(begin);
       };
 
@@ -817,10 +868,11 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           failAttempt(error as ConnectionAttemptError);
           return;
         }
-        this.listeners.error?.(error);
+        this.emit("error", error);
       };
 
       this.socket.onmessage = ({ data }: MessageEvent) => {
+        this.unansweredPings = 0;
         const message = JSON.parse(data.toString()) as StreamingEventMessage;
 
         if ("error" in message) {
@@ -839,14 +891,14 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             failAttempt(attemptErr);
             return;
           }
-          this.listeners.error?.(err);
+          this.emit("error", err);
           return;
         }
 
         switch (message.type) {
           case "Begin": {
             succeed(message);
-            this.listeners.open?.(message);
+            this.emit("open", message);
             break;
           }
           case "Turn": {
@@ -866,19 +918,19 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
                   break;
               }
             }
-            this.listeners.turn?.(message);
+            this.emit("turn", message);
             break;
           }
           case "SpeechStarted": {
-            this.listeners.speechStarted?.(message);
+            this.emit("speechStarted", message);
             break;
           }
           case "LLMGatewayResponse": {
-            this.listeners.llmGatewayResponse?.(message);
+            this.emit("llmGatewayResponse", message);
             break;
           }
           case "SpeakerRevision": {
-            this.listeners.speakerRevision?.(message);
+            this.emit("speakerRevision", message);
             break;
           }
           case "Warning": {
@@ -886,25 +938,60 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
             console.warn(
               `Streaming warning (code=${warning.warning_code}): ${warning.warning}`,
             );
-            this.listeners.warning?.(warning);
+            this.emit("warning", warning);
             break;
           }
           case "Heartbeat": {
-            this.listeners.heartbeat?.(message);
+            this.emit("heartbeat", message);
             break;
           }
           case "Silence": {
-            this.listeners.silence?.(message);
+            this.emit("silence", message);
             break;
           }
           case "Termination": {
-            this.listeners.termination?.(message);
+            this.emit("termination", message);
             this.resolveSessionTermination(message);
             break;
           }
         }
       };
     });
+  }
+
+  /**
+   * Pings the API and drops a connection on which nothing has arrived for two
+   * pings, an answer included: 20 to 30 seconds. A link that died without
+   * being closed (a lost network, a dropped NAT mapping, a hung proxy)
+   * reports nothing: audio would go on filling the socket's buffer, with no
+   * turn, no error and no `close`. The API answers pings also while it has
+   * nothing to send. The answer to a ping is read between two ticks of the
+   * timer, so an app that blocks the event loop does not lose its connection.
+   *
+   * Not where the runtime cannot ping (a browser, Cloudflare Workers).
+   */
+  private watchLink(socket: PolyfillWebSocket) {
+    if (!socket.ping || !socket.terminate || !socket.on) return;
+    this.unansweredPings = 0;
+    socket.on("pong", () => {
+      this.unansweredPings = 0;
+    });
+    this.pinger = setInterval(() => {
+      this.unansweredPings++;
+      if (this.unansweredPings > MAX_UNANSWERED_PINGS) {
+        const error = new StreamingError(
+          "Connection lost: no answer to WebSocket pings",
+        ) as StreamingError & { code?: number };
+        error.code = 1006;
+        this.sessionError = error;
+        socket.terminate?.(); // the close handler reports it
+      } else if (socket.readyState === socket.OPEN) {
+        socket.ping?.();
+      }
+    }, PING_INTERVAL_MS);
+    // The open socket keeps the process alive, not this timer, which is a
+    // plain number in some runtimes.
+    (this.pinger as { unref?: () => void }).unref?.();
   }
 
   /** Tear down a half-open socket from a failed connection attempt. */
@@ -943,8 +1030,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   /**
    * Send PCM audio.
    *
-   * In single-channel mode, `audio` is forwarded directly to the WebSocket and
-   * `options` is ignored.
+   * In single-channel mode, `audio` is forwarded directly to the WebSocket,
+   * unless it is empty, and `options` is ignored.
    *
    * In dual-channel mode (when `channels` is configured), `options.channel` is
    * REQUIRED and must match one of the declared channel names. Per-channel PCM is
@@ -954,6 +1041,8 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    */
   sendAudio(audio: AudioData, options?: SendAudioOptions) {
     if (!this.isDualChannel) {
+      // The API ends the session over an empty message.
+      if (audio.byteLength === 0) return;
       this.send(audio);
       return;
     }
@@ -994,7 +1083,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
           rms: result.energy,
         };
         this.timeline!.pushFrame(frame);
-        this.listeners.vad?.(frame);
+        this.emit("vad", frame);
         vadIdx = 0;
       }
     }
@@ -1042,7 +1131,7 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       try {
         this.send(out.buffer);
       } catch (err) {
-        this.listeners.error?.(err as Error);
+        this.emit("error", err as Error);
         return;
       }
     }
@@ -1225,9 +1314,12 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
   }
 
   /**
-   * Awaits the session-termination frame, bounded by `timeoutMs`. Resolves
-   * with the frame, or `undefined` when the timeout or a socket close comes
-   * first.
+   * Awaits the session-termination frame. Resolves with the frame, or
+   * `undefined` when a socket close or the timeout comes first.
+   *
+   * `timeoutMs` starts when the server can be through with the audio. It works
+   * off audio that was sent faster than real time at little more than real
+   * time, and can be silent for several seconds meanwhile.
    */
   private async waitForTermination(
     sessionTerminated: Promise<TerminationEvent | undefined>,
@@ -1237,12 +1329,22 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       return sessionTerminated;
     }
 
+    const waitMs = timeoutMs + Math.max(0, this.serverDoneAt - Date.now());
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         sessionTerminated,
         new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), timeoutMs);
+          timer = startTimeout(() => {
+            // Not when a second close() call has ended the session meanwhile.
+            if (this.closePending) {
+              this.sessionError = new StreamingError(
+                `The last turns may be missing: the server did not end the session within ${Math.round(waitMs)}ms of close()`,
+              );
+              console.warn(this.sessionError.message);
+            }
+            resolve(undefined);
+          }, waitMs);
         }),
       ]);
     } finally {
@@ -1256,6 +1358,25 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
       throw new Error("Socket is not open for communication");
     }
     this.socket.send(data);
+    if (typeof data !== "string") {
+      const { byteLength } = data as ArrayBuffer;
+      this.noteAudioSent(byteLength);
+      this.audioBytesSincePing += byteLength;
+      if (this.audioBytesSincePing >= PING_AFTER_BYTES) {
+        this.audioBytesSincePing = 0;
+        this.socket.ping?.();
+      }
+    }
+  }
+
+  /** Moves `serverDoneAt` on by audio that was just sent. */
+  private noteAudioSent(bytes: number) {
+    const { encoding = "pcm_s16le", sampleRate } = this.params;
+    const sampleBytes = SAMPLE_BYTES[encoding];
+    if (!sampleBytes || !sampleRate || !bytes) return;
+    this.serverDoneAt =
+      Math.max(this.serverDoneAt, Date.now()) +
+      (bytes / sampleBytes / sampleRate) * 1000;
   }
 
   /**
@@ -1264,7 +1385,10 @@ Learn more at https://github.com/AssemblyAI/assemblyai-node-sdk/blob/main/docs/c
    * frame before closing the socket. While waiting you still receive the final
    * transcript and the session information.
    * @param terminationTimeout - How long to wait for that frame, in
-   * milliseconds. `0` waits indefinitely. The socket closes either way.
+   * milliseconds. It starts when the server can be through with the audio,
+   * which is later than the call if audio was sent faster than real time. When
+   * it is over, the `error` listener is told that the last turns may be
+   * missing. `0` waits indefinitely. The socket closes either way.
    * @returns The `Termination` frame (`audio_duration_seconds`,
    * `session_duration_seconds`), or `undefined` when `close()` did not wait
    * for it or it did not arrive before the timeout or the socket closed.

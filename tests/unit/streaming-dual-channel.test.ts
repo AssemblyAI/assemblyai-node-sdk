@@ -98,6 +98,14 @@ describe("StreamingTranscriber single-channel backward compat", () => {
     await expect(server).toReceiveMessage(payload);
   });
 
+  it("sendAudio(buf) skips an empty chunk, over which the API ends the session", async () => {
+    rt.sendAudio(new ArrayBuffer(0));
+    rt.sendAudio(Buffer.alloc(0));
+    rt.sendAudio(silentPcm(160));
+    const first = (await server.nextMessage) as ArrayBuffer;
+    expect(first.byteLength).toBe(320);
+  });
+
   it("sendAudio(buf, { channel }) is accepted and ignored in single-channel mode", async () => {
     const payload = silentPcm(160);
     rt.sendAudio(payload, { channel: "anything" });
