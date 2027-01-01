@@ -177,13 +177,22 @@ export async function* liveChunks(
 ): AsyncGenerator<Uint8Array> {
   if (isWebReadableStream(input)) {
     const reader = input.getReader();
+    let exhausted = false;
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return;
+        if (done) {
+          exhausted = true;
+          return;
+        }
         yield asBytes(value);
       }
     } finally {
+      // Stopping early (the upload was rejected, aborted or timed out, or a
+      // chunk was not bytes) must release the source, as `for await` does for
+      // Node streams and other async iterables. A cancel that fails because
+      // the stream already errored has nothing left to release.
+      if (!exhausted) reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }
   } else {
@@ -214,6 +223,12 @@ export type LiveBody = {
    * been rejected.
    */
   finish(): void;
+  /**
+   * Close the producer once the request has failed or was aborted. fetch in
+   * Node.js goes on reading the body of such a request, so a microphone or a
+   * child process behind it would run on with nobody listening.
+   */
+  release(): void;
 };
 
 /**
@@ -244,6 +259,10 @@ export function liveBody(params: {
   const body: LiveBody = {
     error: undefined,
     finish: () => finish(),
+    release: () => {
+      finish();
+      void iterator.return?.().catch(() => undefined);
+    },
     stream: new ReadableStream<Uint8Array>({
       async pull(controller) {
         if (!headSent) {
